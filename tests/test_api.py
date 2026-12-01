@@ -56,6 +56,8 @@ def test_health_and_home_page(client):
     assert "iPhone share sheet" in script.text
     assert "circled i" in script.text
     assert "search box under that sentence" in script.text
+    assert "Continue Shortcut in App" in script.text
+    assert "405" in script.text
     manifest = client.get("/manifest.webmanifest")
     assert manifest.status_code == 200
     assert manifest.json()["share_target"]["action"] == "/share"
