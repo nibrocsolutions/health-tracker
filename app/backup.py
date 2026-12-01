@@ -73,7 +73,12 @@ def export_backup(db: Session) -> dict:
         "version": VERSION,
         "exported_at": isoformat_utc(datetime.now(timezone.utc)),
         "people": [
-            {"id": person.id, "name": person.name, "created_at": isoformat_utc(person.created_at)}
+            {
+                "id": person.id,
+                "name": person.name,
+                "share_token": person.share_token,
+                "created_at": isoformat_utc(person.created_at),
+            }
             for person in people
         ],
         "days": [
@@ -121,6 +126,7 @@ def _validate(payload: object) -> dict:
         raise BackupError("That file is not a Daily backup.")
     people = []
     seen_people: set[int] = set()
+    seen_tokens: set[str] = set()
     for index, row in enumerate(_require_list(payload, "people"), start=1):
         if not isinstance(row, dict):
             raise BackupError(f"Person {index} is not a record.")
@@ -132,7 +138,14 @@ def _validate(payload: object) -> dict:
             name = PersonIn(name=str(row.get("name", ""))).name
         except ValidationError as exc:
             raise BackupError(f"Person {index}: {_message(exc)}") from exc
-        people.append({"id": person_id, "name": name, "created_at": _parse_dt(row.get("created_at"), f"Person {index}")})
+        people.append(
+            {
+                "id": person_id,
+                "name": name,
+                "share_token": _share_token(row.get("share_token"), index, seen_tokens),
+                "created_at": _parse_dt(row.get("created_at"), f"Person {index}"),
+            }
+        )
 
     days = []
     seen_days: set[int] = set()
@@ -222,6 +235,18 @@ def _validate(payload: object) -> dict:
     return {"people": people, "days": days, "meals": meals, "workouts": workouts}
 
 
+def _share_token(value: object, index: int, seen: set[str]) -> str | None:
+    if value is None or value == "":
+        return None
+    token = str(value).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", token):
+        raise BackupError(f"Person {index} has a share link Daily doesn't understand.")
+    if token in seen:
+        raise BackupError(f"Person {index} repeats a share link.")
+    seen.add(token)
+    return token
+
+
 def _workout_row(row: dict, index: int, workout_id: int, day_id: int) -> dict:
     label = f"Workout {index}"
     kind = str(row.get("kind", ""))
@@ -304,7 +329,14 @@ def restore_backup(db: Session, payload: object) -> dict:
     db.execute(delete(Person))
     db.flush()
     for row in data["people"]:
-        db.add(Person(id=row["id"], name=row["name"], created_at=row["created_at"]))
+        db.add(
+            Person(
+                id=row["id"],
+                name=row["name"],
+                share_token=row["share_token"],
+                created_at=row["created_at"],
+            )
+        )
     db.flush()
     for row in data["days"]:
         db.add(DayLog(**row))

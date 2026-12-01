@@ -422,6 +422,17 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
   overflow: auto;
 }
 .confirm p { margin: 0; }
+.steps { margin: 0; padding-left: 1.2rem; }
+.steps li { margin: 0 0 10px; }
+.steps code, .sheet code {
+  font: 0.9em ui-monospace, monospace;
+  background: var(--wash);
+  padding: 0 4px;
+  border-radius: 6px;
+}
+.copyline { display: flex; gap: 8px; align-items: center; }
+.copyline input { flex: 1; min-width: 0; }
+.copyline button { flex: none; }
 
 #nav {
   flex: none;

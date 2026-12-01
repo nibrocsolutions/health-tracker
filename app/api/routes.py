@@ -1,6 +1,7 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -10,10 +11,13 @@ from app.photos import WorkoutPhotoError
 from app.queries import person_or_404
 from app.schemas import DayWrite, MealsWrite, PersonIn, WorkoutIn
 from app.serialize import person_out
+from app.share import share_message, share_page
 from app.service import (
     add_workout,
     add_workout_from_picture,
+    ensure_share_token,
     marks_between,
+    person_for_share_token,
     progress_for,
     read_day,
     remove_person,
@@ -105,6 +109,102 @@ def put_meals(
     db: Session = Depends(get_db),
 ) -> dict:
     return save_meals(db, person_id, logged_on, payload)
+
+
+@router.get("/api/people/{person_id}/share")
+def share_link(person_id: int, db: Session = Depends(get_db)) -> dict:
+    token = ensure_share_token(db, person_id)
+    return {"token": token}
+
+
+def _person_for_cookie(db: Session, request: Request) -> Person:
+    raw = request.cookies.get("daily_person", "")
+    if raw.isdigit():
+        person = db.get(Person, int(raw))
+        if person is not None:
+            return person
+    people = db.scalars(select(Person).order_by(Person.id)).all()
+    if len(people) == 1:
+        return people[0]
+    if not people:
+        raise HTTPException(status_code=404, detail="Add a person in Daily before sharing a workout.")
+    raise HTTPException(
+        status_code=422,
+        detail="Open Daily, choose who this phone is for, and share the picture again.",
+    )
+
+
+def _wants_html(request: Request) -> bool:
+    return "text/html" in request.headers.get("accept", "")
+
+
+async def _accept_share(
+    person: Person,
+    picture: UploadFile,
+    file_time: str,
+    phone_time: str,
+    db: Session,
+    *,
+    as_html: bool,
+) -> Response:
+    data = await picture.read()
+    try:
+        result = add_workout_from_picture(db, person.id, data, file_time, phone_time)
+    except WorkoutPhotoError as exc:
+        detail = str(exc)
+        if as_html:
+            return HTMLResponse(share_page(detail, ok=False), status_code=422)
+        raise HTTPException(status_code=422, detail=detail) from exc
+    message = share_message(result)
+    if as_html:
+        return HTMLResponse(share_page(message, ok=True, logged_on=result["date"]), status_code=201)
+    body = {
+        "message": message,
+        "date": result["date"],
+        "taken_at": result["taken_at"],
+        "activity": result["activity"],
+        "kind": result["kind"],
+        "calories": result["calories"],
+        "distance_mi": result["distance_mi"],
+        "minutes": result["minutes"],
+    }
+    return JSONResponse(body, status_code=201)
+
+
+@router.post("/share/{token}")
+async def share_with_token(
+    token: str,
+    picture: UploadFile = File(...),
+    file_time: str = Form(""),
+    phone_time: str = Form(""),
+    db: Session = Depends(get_db),
+) -> Response:
+    person = person_for_share_token(db, token)
+    return await _accept_share(person, picture, file_time, phone_time, db, as_html=False)
+
+
+@router.post("/share")
+async def share_for_this_phone(
+    request: Request,
+    picture: UploadFile = File(...),
+    file_time: str = Form(""),
+    phone_time: str = Form(""),
+    db: Session = Depends(get_db),
+) -> Response:
+    try:
+        person = _person_for_cookie(db, request)
+    except HTTPException as exc:
+        if _wants_html(request) and isinstance(exc.detail, str):
+            return HTMLResponse(share_page(exc.detail, ok=False), status_code=exc.status_code)
+        raise
+    return await _accept_share(
+        person,
+        picture,
+        file_time,
+        phone_time,
+        db,
+        as_html=_wants_html(request),
+    )
 
 
 @router.post("/api/people/{person_id}/workout-photo", status_code=201)

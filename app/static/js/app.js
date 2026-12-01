@@ -26,6 +26,8 @@ const state = {
   confirm: null,
   error: "",
   notice: "",
+  shareUrl: "",
+  shareCopied: false,
   busy: false,
   scrollPending: false,
 };
@@ -129,13 +131,17 @@ function me() {
 
 function setPerson(id) {
   state.personId = id;
+  state.shareUrl = "";
   localStorage.setItem("healthPersonId", String(id));
+  document.cookie = `daily_person=${id}; Path=/; Max-Age=31536000; SameSite=Lax`;
 }
 
 function clearPerson() {
   state.personId = null;
   state.day = null;
+  state.shareUrl = "";
   localStorage.removeItem("healthPersonId");
+  document.cookie = "daily_person=; Path=/; Max-Age=0; SameSite=Lax";
 }
 
 function isAdmin() {
@@ -536,6 +542,8 @@ function renderToday() {
       <input id="workout-photo" class="sr-only" type="file" accept="image/*">
       <button type="button" class="secondary" data-act="pick-workout-photo">Add a workout picture</button>
       <p class="muted">Daily reads the picture on this Pi and files it on the day and time it was taken. If the picture has no time, Daily uses when it was saved on this phone. The picture stays on the phone.</p>
+      <button type="button" class="secondary" data-act="open-share">iPhone share sheet</button>
+      <p class="muted">Share a workout picture from Photos or Fitness. Daily logs it for ${esc(me() ? me().name : "you")}.</p>
       <form id="workout-form" class="stack" data-act="add-workout">
         <label class="field">Kind
           <select name="kind">
@@ -787,7 +795,41 @@ function renderProgress() {
     </section>`;
 }
 
+function renderShareSheet() {
+  const format = "yyyy-MM-dd'T'HH:mm";
+  const address = state.shareUrl
+    ? `<label class="field">Address
+        <span class="copyline">
+          <input id="share-url" readonly value="${esc(state.shareUrl)}">
+          <button type="button" class="secondary" data-act="copy-share">${state.shareCopied ? "Copied" : "Copy"}</button>
+        </span>
+      </label>`
+    : `<p class="muted">Getting the address…</p>`;
+  return `<div class="sheet-back">
+    <div class="sheet stack" role="dialog" aria-modal="true" aria-label="iPhone share sheet">
+      <h2>iPhone share sheet</h2>
+      <p>iPhone will not put this web page in the share sheet. A Shortcut named Daily shows up there with your apps. Set it up once. After that, tap Share, then Daily, and the workout is logged.</p>
+      <ol class="steps">
+        <li>Open Shortcuts, tap +, and name it Daily.</li>
+        <li>Tap the info button. Turn on Show in Share Sheet. Let it receive Images.</li>
+        <li>Add Format Date. Use Current Date. Choose Custom and paste <code>${esc(format)}</code>.</li>
+        <li>Add Get Contents of URL. Method POST. Request Body Form. Paste this address.
+          ${address}
+          <p>Add a File field named <code>picture</code>. Set it to Shortcut Input.</p>
+          <p>Add a Text field named <code>phone_time</code>. Set it to Formatted Date.</p>
+        </li>
+        <li>Add Show Notification. For the body, choose Contents of URL, then <code>message</code>.</li>
+        <li>Open a share sheet, tap More or Edit, and pin Daily next to your apps.</li>
+      </ol>
+      <p class="muted">The time in the picture wins. A screenshot usually has none, so Daily uses the time on the phone when you tap Share. To use the day the picture was taken instead, add Get Details of Images, Date Taken, and send that formatted date as a Text field named <code>file_time</code>.</p>
+      <p class="muted">The picture is not kept. If a camera photo is refused, add Convert Image to JPEG before the upload.</p>
+      <button type="button" class="secondary" data-act="close-sheet">Close</button>
+    </div>
+  </div>`;
+}
+
 function renderSheet() {
+  if (state.sheet === "share") return renderShareSheet();
   if (state.sheet !== "people") return "";
   const picks = state.people.map((person) => (
     `<button type="button" class="secondary" data-act="pick-person" data-id="${person.id}">${esc(person.name)}${person.id === state.personId ? " · this phone" : ""}</button>`
@@ -1157,6 +1199,45 @@ document.addEventListener("click", (event) => {
     saveWater(Number(button.dataset.delta));
     return;
   }
+  if (act === "open-share") {
+    state.sheet = "share";
+    state.confirm = null;
+    state.shareCopied = false;
+    paintOverlay();
+    api(`/api/people/${state.personId}/share`).then((info) => {
+      state.shareUrl = `${location.origin}/share/${info.token}`;
+      paintOverlay();
+    }).catch((err) => {
+      state.sheet = null;
+      showError(err.message || "That didn't go through.");
+      paintOverlay();
+    });
+    return;
+  }
+  if (act === "copy-share") {
+    const input = document.getElementById("share-url");
+    if (!input) return;
+    input.focus();
+    input.select();
+    input.setSelectionRange(0, input.value.length);
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch (err) {
+      copied = false;
+    }
+    const finish = (ok) => {
+      state.shareCopied = ok;
+      paintOverlay();
+      if (!ok) showError("Select the address and copy it.");
+    };
+    if (copied || !navigator.clipboard) {
+      finish(copied);
+      return;
+    }
+    navigator.clipboard.writeText(input.value).then(() => finish(true)).catch(() => finish(false));
+    return;
+  }
   if (act === "sheet") {
     const name = button.dataset.sheet || "";
     state.sheet = state.sheet === name || !name ? null : name;
@@ -1319,7 +1400,12 @@ document.addEventListener("input", (event) => {
 });
 
 state.date = todayISO();
+const askedDate = new URLSearchParams(location.search).get("date");
+if (parseISODate(askedDate)) state.date = askedDate;
 const savedPerson = Number(localStorage.getItem("healthPersonId") || "");
-if (savedPerson) state.personId = savedPerson;
+if (savedPerson) {
+  state.personId = savedPerson;
+  document.cookie = `daily_person=${savedPerson}; Path=/; Max-Age=31536000; SameSite=Lax`;
+}
 document.getElementById("app").innerHTML = `<p class="muted">Loading…</p>`;
 refresh();

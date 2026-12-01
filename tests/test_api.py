@@ -53,6 +53,11 @@ def test_health_and_home_page(client):
     assert script.status_code == 200
     assert 'tab: "calendar"' in script.text
     assert "Add a workout picture" in script.text
+    assert "iPhone share sheet" in script.text
+    manifest = client.get("/manifest.webmanifest")
+    assert manifest.status_code == 200
+    assert manifest.json()["share_target"]["action"] == "/share"
+    assert manifest.json()["share_target"]["params"]["files"][0]["name"] == "picture"
     assert '<i class="dot tone-great"></i> Great' in script.text
     assert '<i class="dot tone-rough"></i> Rough' in script.text
     admin = client.get("/admin")
@@ -463,3 +468,105 @@ def test_old_workout_table_keeps_rows_and_accepts_a_picture(client):
     assert photo["distance_mi"] == 1.9
     assert photo["minutes"] is None
     assert photo["taken_at"] == "19:20"
+
+
+def test_share_sheet_logs_the_picture_for_that_person(client):
+    lane = _person(client, "Lane")
+    blake = _person(client, "Blake")
+    link = client.get(f"/api/people/{lane['id']}/share")
+    assert link.status_code == 200, link.text
+    token = link.json()["token"]
+    assert client.get(f"/api/people/{lane['id']}/share").json()["token"] == token
+
+    picture = _picture(["Outdoor Walk", "131 CAL", "1.90 MI"], when="2026:11:03 07:40:00")
+    shared = client.post(
+        f"/share/{token}",
+        files={"picture": ("walk.jpg", picture, "image/jpeg")},
+        data={"phone_time": "2026-12-01T09:05"},
+    )
+    assert shared.status_code == 201, shared.text
+    body = shared.json()
+    assert body["message"] == "Outdoor Walk added for Tue, Nov 3 at 7:40 AM."
+    assert body["date"] == "2026-11-03"
+    assert body["activity"] == "Outdoor Walk"
+    assert body["minutes"] is None
+    assert client.get(f"/api/days/{lane['id']}/2026-11-03").json()["workouts"][0]["calories"] == 131
+    assert client.get(f"/api/days/{blake['id']}/2026-11-03").json()["id"] is None
+
+    unknown = client.post(
+        "/share/not-a-real-token",
+        files={"picture": ("walk.jpg", picture, "image/jpeg")},
+    )
+    assert unknown.status_code == 404
+
+    blank = client.post(
+        f"/share/{token}",
+        files={"picture": ("blank.png", _picture([" "]), "image/png")},
+        data={"phone_time": "2026-11-03T08:00"},
+    )
+    assert blank.status_code == 422
+    assert "Couldn't read a workout" in blank.json()["detail"]
+
+    other = _picture(["Outdoor Walk", "90 CAL"])
+    client.cookies.set("daily_person", str(blake["id"]))
+    page = client.post(
+        "/share",
+        files={"picture": ("walk.png", other, "image/png")},
+        data={"file_time": "2026-11-04T18:05"},
+        headers={"Accept": "text/html"},
+    )
+    client.cookies.clear()
+    assert page.status_code == 201, page.text
+    assert "text/html" in page.headers["content-type"]
+    assert "Outdoor Walk added for Wed, Nov 4 at 6:05 PM." in page.text
+    assert 'href="/?date=2026-11-04"' in page.text
+    assert client.get(f"/api/days/{blake['id']}/2026-11-04").json()["workouts"][0]["taken_at"] == "18:05"
+
+    confused = client.post(
+        "/share",
+        files={"picture": ("walk.png", other, "image/png")},
+        headers={"Accept": "application/json"},
+    )
+    assert confused.status_code == 422
+
+    exported = client.get("/api/admin/export").json()
+    saved = next(person for person in exported["people"] if person["name"] == "Lane")
+    assert saved["share_token"] == token
+    restored = client.post("/api/admin/import", json=exported)
+    assert restored.status_code == 200, restored.text
+    again = client.post(
+        f"/share/{token}",
+        files={"picture": ("lift.png", _picture(["Strength Training", "40 MIN"]), "image/png")},
+        data={"phone_time": "2026-11-06T16:10"},
+    )
+    assert again.status_code == 201, again.text
+    assert again.json()["kind"] == "weights"
+    assert again.json()["message"].startswith("Strength Training added")
+
+
+def test_existing_people_gain_a_share_link_column(client):
+    person = _person(client, "Casey")
+    from app.database import engine, ensure_columns
+
+    with engine.begin() as conn:
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        conn.exec_driver_sql("ALTER TABLE people RENAME TO people_old")
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE people (
+                id INTEGER NOT NULL PRIMARY KEY,
+                name VARCHAR(40) NOT NULL,
+                created_at DATETIME NOT NULL
+            )
+            """
+        )
+        conn.exec_driver_sql("INSERT INTO people (id, name, created_at) SELECT id, name, created_at FROM people_old")
+        conn.exec_driver_sql("DROP TABLE people_old")
+        conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+    ensure_columns()
+    with engine.begin() as conn:
+        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(people)")}
+    assert "share_token" in columns
+    link = client.get(f"/api/people/{person['id']}/share")
+    assert link.status_code == 200, link.text
+    assert link.json()["token"]

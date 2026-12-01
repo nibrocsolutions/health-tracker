@@ -41,6 +41,13 @@ def ensure_columns() -> None:
             row[0]
             for row in conn.exec_driver_sql("SELECT name FROM sqlite_master WHERE type = 'table'")
         }
+        if "people" in tables:
+            person_columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(people)")}
+            if "share_token" not in person_columns:
+                conn.exec_driver_sql("ALTER TABLE people ADD COLUMN share_token VARCHAR(43)")
+            conn.exec_driver_sql(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_people_share_token ON people(share_token)"
+            )
         if "days" not in tables:
             return
         columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(days)")}

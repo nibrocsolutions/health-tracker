@@ -15,6 +15,7 @@ class Person(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(40))
+    share_token: Mapped[str | None] = mapped_column(String(43), unique=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     days: Mapped[list["DayLog"]] = relationship(back_populates="person", cascade="all, delete-orphan")

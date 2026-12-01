@@ -4,6 +4,7 @@ A day row exists only after something is saved. Clearing the last meal,
 workout, reading, and note removes the row so the calendar stays empty.
 """
 
+import secrets
 from datetime import date, timedelta
 
 from fastapi import HTTPException
@@ -180,6 +181,28 @@ def add_workout_from_picture(
         "minutes": read.minutes,
         "day": _finish(db, person.id, logged_on, day),
     }
+
+
+def ensure_share_token(db: Session, person_id: int) -> str:
+    person = person_or_404(db, person_id)
+    if person.share_token:
+        return person.share_token
+    for _ in range(5):
+        person.share_token = secrets.token_urlsafe(16)
+        try:
+            db.commit()
+            return person.share_token
+        except IntegrityError:
+            db.rollback()
+            person = person_or_404(db, person_id)
+    raise HTTPException(status_code=500, detail="Couldn't make a share link.")
+
+
+def person_for_share_token(db: Session, token: str) -> Person:
+    person = db.scalar(select(Person).where(Person.share_token == token))
+    if person is None:
+        raise HTTPException(status_code=404, detail="That share link is not on this Daily.")
+    return person
 
 
 def remove_workout(db: Session, workout_id: int) -> dict:
