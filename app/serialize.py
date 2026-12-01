@@ -52,6 +52,10 @@ def day_out(day: DayLog) -> dict:
             "kind": workout.kind,
             "minutes": workout.minutes,
             "notes": workout.notes,
+            "activity": workout.activity,
+            "calories": workout.calories,
+            "distance_mi": workout.distance_mi,
+            "taken_at": workout.taken_at,
         }
         for workout in day.workouts
     ]
@@ -74,8 +78,8 @@ def day_out(day: DayLog) -> dict:
 
 def mark_out(day: DayLog) -> dict:
     meals = sum(1 for meal in day.meals if meal.protein or meal.side)
-    cardio = sum(workout.minutes for workout in day.workouts if workout.kind == "cardio")
-    weights = sum(workout.minutes for workout in day.workouts if workout.kind == "weights")
+    cardio = sum((workout.minutes or 0) for workout in day.workouts if workout.kind == "cardio")
+    weights = sum((workout.minutes or 0) for workout in day.workouts if workout.kind == "weights")
     return {
         "date": day.logged_on.isoformat(),
         "meals": meals,

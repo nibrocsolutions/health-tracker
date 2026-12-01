@@ -33,6 +33,7 @@ docker compose down
 - Keep a separate log for each person. This phone remembers who you picked
 - Log six small meals. Each meal is a protein and a whole-food side, such as egg and cheese with fruit or a vegetable
 - Add 30-minute sessions, cardio or weights, more than one on a day if you did both
+- Add a picture of a finished workout, such as a watch summary. Daily reads it on the Pi and files the workout on the day and time the picture was taken. A screenshot with no camera time uses when the file was saved. The picture stays on the phone
 - Write down weight, in pounds, on the days you want to
 - Write down blood pressure, and pulse if you took it, on the days you want to
 - Leave a feeling and a note for the day overall
@@ -72,6 +73,7 @@ pytest
 | GET | `/api/days?person_id=&start=&end=` | Calendar marks for a date range |
 | GET, PUT | `/api/days/{person_id}/{date}` | One day: feeling, note, weight, blood pressure, glasses of water, hours of sleep |
 | PUT | `/api/days/{person_id}/{date}/meals` | All six meals |
+| POST | `/api/people/{person_id}/workout-photo` | Read a workout picture and file it on the day it was taken |
 | POST | `/api/days/{person_id}/{date}/workouts` | Add a cardio or weights session |
 | DELETE | `/api/workouts/{id}` | Remove a session |
 | GET | `/api/progress?person_id=&today=` | This week, including glasses of water and hours of sleep, recent weight, recent blood pressure |

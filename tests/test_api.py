@@ -1,3 +1,26 @@
+from io import BytesIO
+
+
+def _picture(lines, when=None):
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (900, 520), "white")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 52)
+    y = 36
+    for line in lines:
+        draw.text((40, y), line, fill="black", font=font)
+        y += 78
+    buf = BytesIO()
+    if when:
+        exif = Image.Exif()
+        exif[36867] = when
+        image.save(buf, format="JPEG", quality=95, exif=exif)
+    else:
+        image.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def _person(client, name="Alex"):
     created = client.post("/api/people", json={"name": name})
     assert created.status_code == 201, created.text
@@ -29,6 +52,7 @@ def test_health_and_home_page(client):
     script = client.get("/static/js/app.js")
     assert script.status_code == 200
     assert 'tab: "calendar"' in script.text
+    assert "Add a workout picture" in script.text
     assert '<i class="dot tone-great"></i> Great' in script.text
     assert '<i class="dot tone-rough"></i> Rough' in script.text
     admin = client.get("/admin")
@@ -290,3 +314,152 @@ def test_existing_database_gains_sleep_column(client):
     assert loaded.status_code == 200, loaded.text
     assert loaded.json()["notes"] == "Keep"
     assert loaded.json()["sleep_hours"] is None
+
+
+def test_workout_picture_uses_the_time_it_was_taken(client):
+    person = _person(client, "Skyler")
+    picture = _picture(
+        ["Outdoor Walk", "Active Calories", "131 CAL", "Distance", "1.90 MI"],
+        when="2026:11:03 07:40:00",
+    )
+    added = client.post(
+        f"/api/people/{person['id']}/workout-photo",
+        files={"picture": ("walk.jpg", picture, "image/jpeg")},
+        data={"file_time": "2026-12-01T09:00", "phone_time": "2026-12-01T09:05"},
+    )
+    assert added.status_code == 201, added.text
+    body = added.json()
+    assert body["date"] == "2026-11-03"
+    assert body["taken_at"] == "07:40"
+    assert body["activity"] == "Outdoor Walk"
+    assert body["kind"] == "cardio"
+    assert body["calories"] == 131
+    assert body["distance_mi"] == 1.9
+    assert body["minutes"] is None
+    workout = body["day"]["workouts"][0]
+    assert workout["activity"] == "Outdoor Walk"
+    assert workout["minutes"] is None
+    assert workout["taken_at"] == "07:40"
+
+    blank = _picture([" "])
+    refused = client.post(
+        f"/api/people/{person['id']}/workout-photo",
+        files={"picture": ("blank.png", blank, "image/png")},
+        data={"phone_time": "2026-11-03T08:00"},
+    )
+    assert refused.status_code == 422
+    assert "Couldn't read a workout" in refused.json()["detail"]
+    same_day = client.get(f"/api/days/{person['id']}/2026-11-03").json()
+    assert len(same_day["workouts"]) == 1
+
+    other = client.get(f"/api/days/{person['id']}/2026-11-04")
+    assert other.json()["id"] is None
+
+    not_a_picture = client.post(
+        f"/api/people/{person['id']}/workout-photo",
+        files={"picture": ("notes.txt", b"not a picture", "text/plain")},
+        data={"phone_time": "2026-11-03T08:00"},
+    )
+    assert not_a_picture.status_code == 422
+    assert "JPEG or PNG" in not_a_picture.json()["detail"]
+
+
+def test_workout_picture_without_a_camera_time_uses_the_file_time(client):
+    person = _person(client, "Reese")
+    picture = _picture(["Outdoor Walk", "131 CAL", "1.90 MI"])
+    added = client.post(
+        f"/api/people/{person['id']}/workout-photo",
+        files={"picture": ("walk.png", picture, "image/png")},
+        data={"file_time": "2026-11-04T18:05", "phone_time": "2026-12-01T09:05"},
+    )
+    assert added.status_code == 201, added.text
+    assert added.json()["date"] == "2026-11-04"
+    assert added.json()["taken_at"] == "18:05"
+
+    old_clock = _picture(["Outdoor Walk", "90 CAL"], when="1999:01:01 06:00:00")
+    filed = client.post(
+        f"/api/people/{person['id']}/workout-photo",
+        files={"picture": ("old.jpg", old_clock, "image/jpeg")},
+        data={"file_time": "2026-11-05T08:15", "phone_time": "2026-12-01T09:05"},
+    )
+    assert filed.status_code == 201, filed.text
+    assert filed.json()["date"] == "2026-11-05"
+    assert filed.json()["taken_at"] == "08:15"
+
+
+def test_strength_picture_counts_as_weights(client):
+    person = _person(client, "Quinn")
+    picture = _picture(["Strength Training", "40 MIN"], when="2026:11:06 16:10:00")
+    added = client.post(
+        f"/api/people/{person['id']}/workout-photo",
+        files={"picture": ("lift.jpg", picture, "image/jpeg")},
+        data={"phone_time": "2026-12-01T09:05"},
+    )
+    assert added.status_code == 201, added.text
+    body = added.json()
+    assert body["kind"] == "weights"
+    assert body["activity"] == "Strength Training"
+    assert body["minutes"] == 40
+    assert body["date"] == "2026-11-06"
+
+    exported = client.get("/api/admin/export").json()
+    row = exported["workouts"][0]
+    assert row["activity"] == "Strength Training"
+    assert row["minutes"] == 40
+    assert row["calories"] is None
+    client.post("/api/people", json={"name": "Someone Else"})
+    restored = client.post("/api/admin/import", json=exported)
+    assert restored.status_code == 200, restored.text
+    people = client.get("/api/people").json()
+    loaded = client.get(f"/api/days/{people[0]['id']}/2026-11-06").json()
+    assert loaded["workouts"][0]["activity"] == "Strength Training"
+    assert loaded["workouts"][0]["minutes"] == 40
+    assert loaded["workouts"][0]["kind"] == "weights"
+
+
+def test_old_workout_table_keeps_rows_and_accepts_a_picture(client):
+    person = _person(client, "Morgan")
+    saved = client.put(
+        f"/api/days/{person['id']}/2026-11-02",
+        json={"feeling": "good"},
+    ).json()
+    from app.database import engine, ensure_columns
+
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE workouts")
+        conn.exec_driver_sql(
+            """
+            CREATE TABLE workouts (
+                id INTEGER NOT NULL PRIMARY KEY,
+                day_id INTEGER NOT NULL,
+                kind VARCHAR(20) NOT NULL,
+                minutes INTEGER NOT NULL,
+                notes VARCHAR(200) NOT NULL,
+                created_at DATETIME NOT NULL
+            )
+            """
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO workouts (day_id, kind, minutes, notes, created_at) VALUES (?, 'cardio', 30, 'kept', '2026-11-02 12:00:00')",
+            (saved["id"],),
+        )
+    ensure_columns()
+    loaded = client.get(f"/api/days/{person['id']}/2026-11-02").json()
+    assert loaded["workouts"][0]["minutes"] == 30
+    assert loaded["workouts"][0]["notes"] == "kept"
+    assert loaded["workouts"][0]["activity"] is None
+    picture = _picture(["Outdoor Walk", "131 CAL", "1.90 MI"], when="2026:11:02 19:20:00")
+    added = client.post(
+        f"/api/people/{person['id']}/workout-photo",
+        files={"picture": ("walk.jpg", picture, "image/jpeg")},
+        data={"phone_time": "2026-12-01T09:05"},
+    )
+    assert added.status_code == 201, added.text
+    assert added.json()["minutes"] is None
+    again = client.get(f"/api/days/{person['id']}/2026-11-02").json()
+    assert len(again["workouts"]) == 2
+    photo = next(item for item in again["workouts"] if item["activity"] == "Outdoor Walk")
+    assert photo["calories"] == 131
+    assert photo["distance_mi"] == 1.9
+    assert photo["minutes"] is None
+    assert photo["taken_at"] == "19:20"

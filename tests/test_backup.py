@@ -36,6 +36,8 @@ def test_backup_round_trip(client):
     assert loaded["meals"][0]["protein"] == "Eggs"
     assert loaded["meals"][5]["side"] == "Greens"
     assert loaded["workouts"][0]["notes"] == "Walk"
+    assert loaded["workouts"][0]["activity"] is None
+    assert payload["workouts"][0]["calories"] is None
 
     added = client.post("/api/people", json={"name": "Casey"})
     assert added.status_code == 201

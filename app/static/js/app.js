@@ -100,6 +100,11 @@ function monthCells(anchor) {
   return cells;
 }
 
+function localStamp(date) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 function shortDate(iso) {
   const date = parseISODate(iso);
   if (!date) return iso;
@@ -526,8 +531,11 @@ function renderToday() {
     </section>
     <section class="card stack" id="move">
       <h2>Movement</h2>
-      <p class="muted">Thirty-minute sessions. Cardio, weights, or both.</p>
+      <p class="muted">Thirty-minute sessions. Cardio, weights, or both. Or add a picture of a finished workout.</p>
       <div id="workout-list">${workoutItems(day)}</div>
+      <input id="workout-photo" class="sr-only" type="file" accept="image/*">
+      <button type="button" class="secondary" data-act="pick-workout-photo">Add a workout picture</button>
+      <p class="muted">Daily reads the picture on this Pi and files it on the day and time it was taken. If the picture has no time, Daily uses when it was saved on this phone. The picture stays on the phone.</p>
       <form id="workout-form" class="stack" data-act="add-workout">
         <label class="field">Kind
           <select name="kind">
@@ -567,18 +575,47 @@ function renderToday() {
     </section>`;
 }
 
+function formatMiles(value) {
+  const miles = Number(value);
+  if (!Number.isFinite(miles)) return "";
+  return String(Math.round(miles * 100) / 100);
+}
+
+function formatClock(value) {
+  const match = /^(\d{2}):(\d{2})$/.exec(value || "");
+  if (!match) return "";
+  let hour = Number(match[1]);
+  const suffix = hour >= 12 ? "PM" : "AM";
+  hour = hour % 12 || 12;
+  return `${hour}:${match[2]} ${suffix}`;
+}
+
+function workoutTitle(workout) {
+  return workout.activity || kindLabel(workout.kind);
+}
+
+function workoutMeta(workout) {
+  const parts = [];
+  if (workout.minutes) parts.push(`${workout.minutes} min`);
+  if (workout.distance_mi != null) parts.push(`${formatMiles(workout.distance_mi)} mi`);
+  if (workout.calories) parts.push(`${workout.calories} cal`);
+  if (workout.taken_at) parts.push(formatClock(workout.taken_at));
+  return parts.join(" · ");
+}
+
 function workoutItems(day) {
   if (!day.workouts.length) return `<p class="empty">No session yet.</p>`;
-  return day.workouts.map((workout) => (
-    `<div class="rowline">
+  return day.workouts.map((workout) => {
+    const meta = workoutMeta(workout);
+    return `<div class="rowline">
       <div>
-        <strong>${esc(kindLabel(workout.kind))}</strong>
-        <span class="muted"> · ${workout.minutes} min</span>
+        <strong>${esc(workoutTitle(workout))}</strong>
+        ${meta ? `<div class="muted">${esc(meta)}</div>` : ""}
         ${workout.notes ? `<div>${esc(workout.notes)}</div>` : ""}
       </div>
       <button type="button" class="danger" data-act="ask-delete-workout" data-id="${workout.id}">Remove</button>
-    </div>`
-  )).join("");
+    </div>`;
+  }).join("");
 }
 
 function dayDots(mark) {
@@ -651,8 +688,11 @@ function renderDayPanel() {
     bits.push(`<p><span class="muted">Meal ${meal.slot}</span><br><strong>${esc(food)}</strong></p>`);
   });
   day.workouts.forEach((workout) => {
-    const note = workout.notes ? ` · ${esc(workout.notes)}` : "";
-    bits.push(`<p><span class="muted">${esc(kindLabel(workout.kind))}</span><br><strong>${workout.minutes} min</strong>${note}</p>`);
+    const title = workoutTitle(workout);
+    const meta = workoutMeta(workout);
+    const note = workout.notes ? `<br>${esc(workout.notes)}` : "";
+    const kind = title === kindLabel(workout.kind) ? "" : `<span class="muted">${esc(kindLabel(workout.kind))}</span><br>`;
+    bits.push(`<p>${kind}<strong>${esc(title)}</strong>${meta ? ` · ${esc(meta)}` : ""}${note}</p>`);
   });
   if (day.water_glasses) bits.push(`<p><span class="muted">Water</span><br><strong>${esc(glassLabel(day.water_glasses))}</strong></p>`);
   if (day.sleep_hours) bits.push(`<p><span class="muted">Sleep</span><br><strong>${esc(hourLabel(day.sleep_hours))}</strong></p>`);
@@ -1172,6 +1212,10 @@ document.addEventListener("click", (event) => {
     refresh();
     return;
   }
+  if (act === "pick-workout-photo") {
+    document.getElementById("workout-photo")?.click();
+    return;
+  }
   if (act === "ask-delete-person") {
     askRemove(
       `Remove ${button.dataset.name}?`,
@@ -1230,6 +1274,42 @@ document.addEventListener("submit", (event) => {
     return;
   }
   run(() => pending);
+});
+
+async function addWorkoutPhoto(file) {
+  if (state.busy || !state.personId) return;
+  setBusy(true);
+  clearBanners();
+  try {
+    const body = new FormData();
+    body.append("picture", file);
+    body.append("file_time", localStamp(new Date(file.lastModified || Date.now())));
+    body.append("phone_time", localStamp(new Date()));
+    const response = await fetch(`/api/people/${state.personId}/workout-photo`, { method: "POST", body });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      let detail = payload.detail || "That picture didn't go through.";
+      if (Array.isArray(detail)) detail = detail.map((item) => item.msg || "").filter(Boolean).join(" ");
+      throw new Error(typeof detail === "string" ? detail : "That picture didn't go through.");
+    }
+    state.date = payload.date;
+    if (state.tab === "progress") state.tab = "today";
+    const when = payload.taken_at ? ` at ${formatClock(payload.taken_at)}` : "";
+    state.notice = `${payload.activity} added for ${shortDate(payload.date)}${when}.`;
+    await refresh();
+  } catch (err) {
+    showError(err.message || "That picture didn't go through.");
+  } finally {
+    setBusy(false);
+  }
+}
+
+document.addEventListener("change", (event) => {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement) || input.id !== "workout-photo") return;
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (file) addWorkoutPhoto(file);
 });
 
 document.addEventListener("input", (event) => {

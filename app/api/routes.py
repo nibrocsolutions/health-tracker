@@ -1,16 +1,18 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Person
+from app.photos import WorkoutPhotoError
 from app.queries import person_or_404
 from app.schemas import DayWrite, MealsWrite, PersonIn, WorkoutIn
 from app.serialize import person_out
 from app.service import (
     add_workout,
+    add_workout_from_picture,
     marks_between,
     progress_for,
     read_day,
@@ -103,6 +105,21 @@ def put_meals(
     db: Session = Depends(get_db),
 ) -> dict:
     return save_meals(db, person_id, logged_on, payload)
+
+
+@router.post("/api/people/{person_id}/workout-photo", status_code=201)
+async def post_workout_photo(
+    person_id: int,
+    picture: UploadFile = File(...),
+    file_time: str = Form(""),
+    phone_time: str = Form(""),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = await picture.read()
+    try:
+        return add_workout_from_picture(db, person_id, data, file_time, phone_time)
+    except WorkoutPhotoError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/api/days/{person_id}/{logged_on}/workouts", status_code=201)
