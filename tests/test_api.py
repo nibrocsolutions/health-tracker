@@ -580,6 +580,46 @@ def test_share_accepts_an_iphone_photo_under_another_field_name(client):
     assert "didn't receive a picture" in missing.json()["detail"]
 
 
+def test_picture_time_and_pace_are_kept(client):
+    person = _person(client, "Avery")
+    ranged = _picture(["Outdoor Walk", "7:40 AM - 8:15 AM", "131 CAL", "10:32 /MI"])
+    added = client.post(
+        f"/api/people/{person['id']}/workout-photo",
+        files={"picture": ("walk.png", ranged, "image/png")},
+        data={"file_time": "2026-11-03T15:00", "phone_time": "2026-12-01T21:10"},
+    )
+    assert added.status_code == 201, added.text
+    body = added.json()
+    assert body["date"] == "2026-11-03"
+    assert body["taken_at"] == "07:40"
+    assert body["minutes"] == 35
+    assert body["pace"] == "10:32/mi"
+    assert body["day"]["workouts"][0]["pace"] == "10:32/mi"
+
+    plain = _picture(["Outdoor Walk", "90 CAL"], when="2026:11:04 18:05:00")
+    kept = client.post(
+        f"/api/people/{person['id']}/workout-photo",
+        files={"picture": ("later.jpg", plain, "image/jpeg")},
+        data={"phone_time": "2026-12-01T21:10"},
+    )
+    assert kept.status_code == 201, kept.text
+    assert kept.json()["taken_at"] == "18:05"
+    assert kept.json()["minutes"] is None
+    assert kept.json()["pace"] is None
+
+    from app.database import engine, ensure_columns
+
+    with engine.begin() as conn:
+        conn.exec_driver_sql("ALTER TABLE workouts DROP COLUMN pace")
+    ensure_columns()
+    with engine.begin() as conn:
+        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(workouts)")}
+    assert "pace" in columns
+    loaded = client.get(f"/api/days/{person['id']}/2026-11-03").json()
+    assert loaded["workouts"][0]["activity"] == "Outdoor Walk"
+    assert loaded["workouts"][0]["pace"] is None
+
+
 def test_existing_people_gain_a_share_link_column(client):
     person = _person(client, "Casey")
     from app.database import engine, ensure_columns

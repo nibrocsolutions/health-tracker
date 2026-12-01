@@ -61,6 +61,8 @@ def ensure_columns() -> None:
         workout_columns = {row[1]: row for row in workout_info}
         minutes_required = workout_columns.get("minutes", (0, "", "", 1))[3]
         if "activity" in workout_columns and not minutes_required:
+            if "pace" not in workout_columns:
+                conn.exec_driver_sql("ALTER TABLE workouts ADD COLUMN pace VARCHAR(16)")
             return
         if minutes_required:
             conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
@@ -77,6 +79,7 @@ def ensure_columns() -> None:
                     activity VARCHAR(80),
                     calories INTEGER,
                     distance_mi FLOAT,
+                    pace VARCHAR(16),
                     taken_at VARCHAR(5),
                     FOREIGN KEY(day_id) REFERENCES days (id) ON DELETE CASCADE
                 )
@@ -96,6 +99,7 @@ def ensure_columns() -> None:
             ("activity", "VARCHAR(80)"),
             ("calories", "INTEGER"),
             ("distance_mi", "FLOAT"),
+            ("pace", "VARCHAR(16)"),
             ("taken_at", "VARCHAR(5)"),
         )
         for name, column_type in additions:

@@ -213,6 +213,7 @@ async def _accept_share(
         "kind": result["kind"],
         "calories": result["calories"],
         "distance_mi": result["distance_mi"],
+        "pace": result["pace"],
         "minutes": result["minutes"],
     }
     return JSONResponse(body, status_code=201)
