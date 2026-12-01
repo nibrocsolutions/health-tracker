@@ -6,6 +6,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.models import Person
 from app.photos import WorkoutPhotoError
@@ -116,7 +117,7 @@ def put_meals(
 @router.get("/api/people/{person_id}/share")
 def share_link(person_id: int, db: Session = Depends(get_db)) -> dict:
     token = ensure_share_token(db, person_id)
-    return {"token": token}
+    return {"token": token, "url": f"{settings.public_base}/share/{token}"}
 
 
 def _person_for_cookie(db: Session, request: Request) -> Person:

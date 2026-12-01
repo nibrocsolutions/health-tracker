@@ -814,7 +814,7 @@ function renderShareSheet() {
         <li>Open Shortcuts and tap +. Stay on the screen that says “Add actions from below to create a shortcut.”</li>
         <li>At the bottom of that screen, tap Info. It is the circled i, in the row with undo and the play button. Turn on Show in Share Sheet, and set it to receive Images. Tap the name at the top and rename it Daily.</li>
         <li>Tap the search box under that sentence. Type <code>Date</code> and tap Format Date. Tap Date Format, choose Custom, and paste <code>${esc(format)}</code>.</li>
-        <li>Search for Get Contents of URL and tap it. Paste this address.
+        <li>Search for Get Contents of URL and tap it. Paste this address. If the shortcut already exists, replace the old address with this one.
           ${address}
           <p>Tap Show More, or the arrow on that action. Set Method to POST and Request Body to Form.</p>
           <p>Tap Add New Field. Choose File, name it <code>picture</code>, and set the value to Shortcut Input.</p>
@@ -1207,7 +1207,7 @@ document.addEventListener("click", (event) => {
     state.shareCopied = false;
     paintOverlay();
     api(`/api/people/${state.personId}/share`).then((info) => {
-      state.shareUrl = `${location.origin}/share/${info.token}`;
+      state.shareUrl = info.url || `${location.origin}/share/${info.token}`;
       paintOverlay();
     }).catch((err) => {
       state.sheet = null;

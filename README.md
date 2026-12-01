@@ -14,7 +14,7 @@ cd health-tracker
 docker compose up -d --build
 ```
 
-On the phone, join the same Wi-Fi as the Pi and open `http://<pi-ip>:8083`.
+On the phone, open [https://health.nibrocsolutions.com](https://health.nibrocsolutions.com). The container still listens on port 8083; that name is the address the phone uses.
 
 Add it to the home screen (Safari: Share → Add to Home Screen, Chrome: menu → Add to Home screen) and it opens like an app.
 
@@ -46,7 +46,7 @@ docker compose down
 
 The day is the date on the phone, not a clock on the Pi. Meals, workouts, and readings are stored in SQLite on the Pi, one database for everyone who uses that Pi. `docker compose down` keeps the data. `docker compose down -v` erases it.
 
-Open `http://<pi-ip>:8083/admin` to export a full backup or replace the database from a backup file. There is no password on that page.
+Open [https://health.nibrocsolutions.com/admin](https://health.nibrocsolutions.com/admin) to export a full backup or replace the database from a backup file. There is no password on that page.
 
 ## Local development
 
@@ -90,13 +90,14 @@ pytest
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATA_DIR` | `./data` locally, `/data` in Docker | SQLite directory |
-| `PORT` | `8083` | HTTP port |
+| `PORT` | `8083` | HTTP port inside the container |
+| `PUBLIC_URL` | `https://health.nibrocsolutions.com` | Address pasted into the iPhone shortcut |
 | `DATABASE_URL` | `sqlite:///{DATA_DIR}/health.db` | Override the database |
 
 ## Notes
 
-- Anyone who can open the address can read and change the logs, and anyone who can open `/admin` can export or replace the whole database. Keep it on your home network. Do not forward port 8083 to the internet.
-- The phone has to reach the Pi. On the same Wi-Fi, use the Pi's address. Away from home, use a VPN you already trust. The page itself does not need a store account.
+- The phone opens [https://health.nibrocsolutions.com](https://health.nibrocsolutions.com). Anyone who can open that address can read and change the logs, and anyone who can open `/admin` can export or replace the whole database. There is no password.
+- The iPhone shortcut posts the picture to `https://health.nibrocsolutions.com/share/` plus that person's token. After this address changed, replace the address in the shortcut's Get Contents of URL action.
 - The image is the multi-arch `python:3.12-slim` image, so it runs on a 64-bit Raspberry Pi and on a normal PC.
 
 ## Project layout

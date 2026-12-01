@@ -478,6 +478,7 @@ def test_share_sheet_logs_the_picture_for_that_person(client):
     link = client.get(f"/api/people/{lane['id']}/share")
     assert link.status_code == 200, link.text
     token = link.json()["token"]
+    assert link.json()["url"] == f"https://health.nibrocsolutions.com/share/{token}"
     assert client.get(f"/api/people/{lane['id']}/share").json()["token"] == token
 
     picture = _picture(["Outdoor Walk", "131 CAL", "1.90 MI"], when="2026:11:03 07:40:00")
