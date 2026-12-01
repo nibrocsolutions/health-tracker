@@ -72,6 +72,7 @@ class Workout(Base):
     activity: Mapped[str | None] = mapped_column(String(80), default=None)
     calories: Mapped[int | None] = mapped_column(Integer, default=None)
     distance_mi: Mapped[float | None] = mapped_column(Float, default=None)
+    pace: Mapped[str | None] = mapped_column(String(16), default=None)
     taken_at: Mapped[str | None] = mapped_column(String(5), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

@@ -606,6 +606,7 @@ function workoutMeta(workout) {
   const parts = [];
   if (workout.minutes) parts.push(`${workout.minutes} min`);
   if (workout.distance_mi != null) parts.push(`${formatMiles(workout.distance_mi)} mi`);
+  if (workout.pace) parts.push(workout.pace);
   if (workout.calories) parts.push(`${workout.calories} cal`);
   if (workout.taken_at) parts.push(formatClock(workout.taken_at));
   return parts.join(" · ");

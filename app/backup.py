@@ -113,6 +113,7 @@ def export_backup(db: Session) -> dict:
                 "activity": workout.activity,
                 "calories": workout.calories,
                 "distance_mi": workout.distance_mi,
+                "pace": workout.pace,
                 "taken_at": workout.taken_at,
                 "created_at": isoformat_utc(workout.created_at),
             }
@@ -258,10 +259,11 @@ def _workout_row(row: dict, index: int, workout_id: int, day_id: int) -> dict:
     activity = _optional_text(row.get("activity"), 80, f"{label} name")
     calories = _optional_int(row.get("calories"), 1, 20000, f"{label} calories")
     distance = _optional_float(row.get("distance_mi"), 0, 200, f"{label} distance")
+    pace = _optional_pace(row.get("pace"), label)
     taken_at = _optional_clock(row.get("taken_at"), label)
     minutes = row.get("minutes", 30)
     if minutes is None:
-        if not activity and calories is None and distance is None:
+        if not activity and calories is None and distance is None and pace is None:
             raise BackupError(f"{label} is empty.")
     elif isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= 12 * 60:
         raise BackupError(f"{label} minutes should be between 1 and 720.")
@@ -274,6 +276,7 @@ def _workout_row(row: dict, index: int, workout_id: int, day_id: int) -> dict:
         "activity": activity,
         "calories": calories,
         "distance_mi": distance,
+        "pace": pace,
         "taken_at": taken_at,
         "created_at": _parse_dt(row.get("created_at"), label),
     }
@@ -307,6 +310,19 @@ def _optional_float(value: object, low: float, high: float, label: str) -> float
     if not low < number <= high:
         raise BackupError(f"{label} is not a number Daily can keep.")
     return number
+
+
+def _optional_pace(value: object, label: str) -> str | None:
+    if value is None or value == "":
+        return None
+    text = str(value).strip().lower().replace(" ", "")
+    if not re.fullmatch(r"\d{1,2}:\d{2}/(?:mi|km)", text):
+        raise BackupError(f"{label} has a pace Daily doesn't understand.")
+    minutes, rest = text.split(":")
+    seconds = rest.split("/")[0]
+    if int(minutes) > 59 or int(seconds) > 59 or (int(minutes) == 0 and int(seconds) == 0):
+        raise BackupError(f"{label} has a pace Daily doesn't understand.")
+    return text
 
 
 def _optional_clock(value: object, label: str) -> str | None:

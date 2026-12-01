@@ -33,8 +33,8 @@ docker compose down
 - Keep a separate log for each person. This phone remembers who you picked
 - Log six small meals. Each meal is a protein and a whole-food side, such as egg and cheese with fruit or a vegetable
 - Add 30-minute sessions, cardio or weights, more than one on a day if you did both
-- Add a picture of a finished workout, such as a watch summary. Daily reads it on the Pi and files the workout on the day and time the picture was taken. A screenshot with no camera time uses when the file was saved. The picture stays on the phone
-- On an iPhone, share that picture to a Shortcut named Daily. iPhone will not list a web page in the share sheet, so the steps under Movement, iPhone share sheet, put Daily there with your other apps. After that, Share, then Daily, and the workout is logged. The time saved in the picture wins. A screenshot usually has none, so Daily uses the time on the phone when you tap Share
+- Add a picture of a finished workout, such as a watch summary. Daily reads it on the Pi. A time or time range printed on the picture is used first, and pace is kept when the picture shows it. Otherwise the time saved in the picture is used, and a screenshot with no time uses when the file was saved. The picture stays on the phone
+- On an iPhone, share that picture to a Shortcut named Daily. iPhone will not list a web page in the share sheet, so the steps under Movement, iPhone share sheet, put Daily there with your other apps. After that, Share, then Daily, and the workout is logged. A time or time range printed on the picture wins. Otherwise the time saved in the picture wins, and a screenshot with none uses the time on the phone when you tap Share
 - Write down weight, in pounds, on the days you want to
 - Write down blood pressure, and pulse if you took it, on the days you want to
 - Leave a feeling and a note for the day overall

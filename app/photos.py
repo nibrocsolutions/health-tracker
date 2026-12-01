@@ -56,6 +56,7 @@ class ReadWorkout:
     calories: int | None
     distance_mi: float | None
     minutes: int | None
+    pace: str | None
     taken: datetime
 
 
@@ -75,15 +76,21 @@ def read_workout_picture(data: bytes, file_time: str, phone_time: str) -> ReadWo
         ) from exc
     captured = _exif_time(image)
     image = ImageOps.exif_transpose(image)
-    parsed = _parse(_ocr(image))
+    text = _ocr(image)
+    parsed = _parse(text)
     if parsed is None:
         raise WorkoutPhotoError(
             "Couldn't read a workout in that picture. Try a clearer shot of the summary."
         )
     activity, calories, distance, minutes = parsed
     taken = _choose_when(captured, _stamp(file_time), _stamp(phone_time))
+    printed_clock, printed_minutes = _printed_time(text)
+    if printed_clock is not None:
+        taken = taken.replace(hour=printed_clock[0], minute=printed_clock[1], second=0, microsecond=0)
+    if minutes is None:
+        minutes = printed_minutes
     kind = "weights" if any(word in activity.lower() for word in STRENGTH_WORDS) else "cardio"
-    return ReadWorkout(activity, kind, calories, distance, minutes, taken)
+    return ReadWorkout(activity, kind, calories, distance, minutes, _pace(text), taken)
 
 
 def _exif_time(image: Image.Image) -> datetime | None:
@@ -192,3 +199,99 @@ def _keep_minutes(value: int) -> int | None:
     if 1 <= value <= 12 * 60:
         return value
     return None
+
+
+_MERIDIAN = r"(AM|PM|A\.M\.|P\.M\.)"
+_RANGE = re.compile(
+    rf"\b(\d{{1,2}}):(\d{{2}})\s*{_MERIDIAN}?\s*(?:-|–|—|to)\s*(\d{{1,2}}):(\d{{2}})\s*{_MERIDIAN}\b",
+    re.I,
+)
+_CLOCK = re.compile(rf"\b(\d{{1,2}}):(\d{{2}})\s*{_MERIDIAN}\b", re.I)
+_PACE_UNIT = r"(mi|mile|miles|km|kms|kilometer|kilometers)"
+_PACE = re.compile(rf"\b(\d{{1,2}})\s*:\s*(\d{{2}})\s*(?:min(?:ute)?s?)?\s*/\s*{_PACE_UNIT}\b", re.I)
+_PACE_QUOTE = re.compile(rf"\b(\d{{1,2}})\s*['′]\s*(\d{{2}})\s*[\"″]?\s*/\s*{_PACE_UNIT}\b", re.I)
+
+
+def _printed_time(text: str) -> tuple[tuple[int, int] | None, int | None]:
+    """Clock or start of a range printed on the picture, ahead of the photo's saved time."""
+    cleaned = _PACE.sub(" ", text)
+    cleaned = _PACE_QUOTE.sub(" ", cleaned)
+    found = _RANGE.search(cleaned)
+    if found:
+        start, end = _clock_pair(
+            int(found.group(1)),
+            int(found.group(2)),
+            found.group(3),
+            int(found.group(4)),
+            int(found.group(5)),
+            found.group(6),
+        )
+        if start is not None:
+            span = None
+            if end is not None:
+                minutes = (end[0] * 60 + end[1]) - (start[0] * 60 + start[1])
+                if minutes <= 0:
+                    minutes += 24 * 60
+                span = _keep_minutes(minutes)
+            return start, span
+    clock = _CLOCK.search(cleaned)
+    if clock:
+        parsed = _to_24(int(clock.group(1)), int(clock.group(2)), clock.group(3))
+        if parsed is not None:
+            return parsed, None
+    return None, None
+
+
+def _clock_pair(
+    start_hour: int,
+    start_minute: int,
+    start_meridian: str | None,
+    end_hour: int,
+    end_minute: int,
+    end_meridian: str | None,
+) -> tuple[tuple[int, int] | None, tuple[int, int] | None]:
+    end = _to_24(end_hour, end_minute, end_meridian)
+    if end is None:
+        return None, None
+    if start_meridian:
+        return _to_24(start_hour, start_minute, start_meridian), end
+    same = _to_24(start_hour, start_minute, end_meridian)
+    if same is None:
+        return None, end
+    if same[0] * 60 + same[1] < end[0] * 60 + end[1]:
+        return same, end
+    other = "AM" if _meridian(end_meridian) == "PM" else "PM"
+    flipped = _to_24(start_hour, start_minute, other)
+    return (flipped or same), end
+
+
+def _to_24(hour: int, minute: int, meridian: str | None) -> tuple[int, int] | None:
+    period = _meridian(meridian)
+    if period is None or not 0 <= minute <= 59 or not 1 <= hour <= 12:
+        return None
+    if period == "AM":
+        hour = 0 if hour == 12 else hour
+    else:
+        hour = 12 if hour == 12 else hour + 12
+    return hour, minute
+
+
+def _meridian(value: str | None) -> str | None:
+    if not value:
+        return None
+    cleaned = value.replace(".", "").upper()
+    if cleaned in {"AM", "PM"}:
+        return cleaned
+    return None
+
+
+def _pace(text: str) -> str | None:
+    match = _PACE.search(text) or _PACE_QUOTE.search(text)
+    if match is None:
+        return None
+    minutes = int(match.group(1))
+    seconds = int(match.group(2))
+    if not 0 <= minutes <= 59 or not 0 <= seconds <= 59 or (minutes == 0 and seconds == 0):
+        return None
+    unit = "km" if match.group(3).lower().startswith("k") else "mi"
+    return f"{minutes}:{seconds:02d}/{unit}"

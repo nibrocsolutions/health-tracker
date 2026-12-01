@@ -55,6 +55,7 @@ def day_out(day: DayLog) -> dict:
             "activity": workout.activity,
             "calories": workout.calories,
             "distance_mi": workout.distance_mi,
+            "pace": workout.pace,
             "taken_at": workout.taken_at,
         }
         for workout in day.workouts

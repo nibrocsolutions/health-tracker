@@ -167,6 +167,7 @@ def add_workout_from_picture(
             activity=read.activity,
             calories=read.calories,
             distance_mi=read.distance_mi,
+            pace=read.pace,
             taken_at=read.taken.strftime("%H:%M"),
         )
     )
@@ -178,6 +179,7 @@ def add_workout_from_picture(
         "kind": read.kind,
         "calories": read.calories,
         "distance_mi": read.distance_mi,
+        "pace": read.pace,
         "minutes": read.minutes,
         "day": _finish(db, person.id, logged_on, day),
     }
