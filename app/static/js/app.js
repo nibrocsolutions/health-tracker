@@ -813,7 +813,7 @@ function renderShareSheet() {
       <ol class="steps">
         <li>Open Shortcuts and tap +. Stay on the screen that says “Add actions from below to create a shortcut.”</li>
         <li>At the bottom of that screen, tap Info. It is the circled i, in the row with undo and the play button. Turn on Show in Share Sheet, and set it to receive Images. Tap the name at the top and rename it Daily.</li>
-        <li>Tap the search box under that sentence. Type <code>Continue</code> and tap Continue Shortcut in App. Leave it as the first action. Sharing from Photos runs in a small space and closes before the picture is sent, so nothing reaches Daily. This action opens Shortcuts, where the picture can be sent.</li>
+        <li>On a new shortcut, tap the search box under that sentence. On the Daily shortcut you already made, the search box is at the bottom of the actions. Type <code>handoff</code> and tap Continue Shortcut in App. If the search shows categories instead, tap Scripting, then Control Flow, then Continue Shortcut in App. Press and hold that action and drag it to the top. Sharing from Photos runs in a small space and closes before the picture is sent, so nothing reaches Daily. This action opens Shortcuts, where the picture can be sent.</li>
         <li>Search for <code>Date</code> and tap Format Date. Tap Date Format, choose Custom, and paste <code>${esc(format)}</code>.</li>
         <li>Search for Get Contents of URL and tap it. Paste this address. If the shortcut already exists, replace the old address with this one.
           ${address}
