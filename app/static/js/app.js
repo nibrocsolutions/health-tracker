@@ -812,14 +812,15 @@ function renderShareSheet() {
       <ol class="steps">
         <li>Open Shortcuts and tap +. Stay on the screen that says “Add actions from below to create a shortcut.”</li>
         <li>At the bottom of that screen, tap Info. It is the circled i, in the row with undo and the play button. Turn on Show in Share Sheet, and set it to receive Images. Tap the name at the top and rename it Daily.</li>
-        <li>Add Format Date. Use Current Date. Choose Custom and paste <code>${esc(format)}</code>.</li>
-        <li>Add Get Contents of URL. Method POST. Request Body Form. Paste this address.
+        <li>Tap the search box under that sentence. Type <code>Date</code> and tap Format Date. Tap Date Format, choose Custom, and paste <code>${esc(format)}</code>.</li>
+        <li>Search for Get Contents of URL and tap it. Paste this address.
           ${address}
-          <p>Add a File field named <code>picture</code>. Set it to Shortcut Input.</p>
-          <p>Add a Text field named <code>phone_time</code>. Set it to Formatted Date.</p>
+          <p>Tap Show More, or the arrow on that action. Set Method to POST and Request Body to Form.</p>
+          <p>Tap Add New Field. Choose File, name it <code>picture</code>, and set the value to Shortcut Input.</p>
+          <p>Tap Add New Field again. Leave it as Text, name it <code>phone_time</code>, and set the value to Formatted Date.</p>
         </li>
-        <li>Add Show Notification. For the body, choose Contents of URL, then <code>message</code>.</li>
-        <li>Open a share sheet, tap More or Edit, and pin Daily next to your apps.</li>
+        <li>Search for Show Notification. Set the body to <code>Workout added to Daily.</code> Tap Done.</li>
+        <li>This step is outside Shortcuts. Open the workout picture, tap the share icon, and tap Daily. If Daily is missing, scroll the apps and tap More.</li>
       </ol>
       <p class="muted">The time in the picture wins. A screenshot usually has none, so Daily uses the time on the phone when you tap Share. To use the day the picture was taken instead, add Get Details of Images, Date Taken, and send that formatted date as a Text field named <code>file_time</code>.</p>
       <p class="muted">The picture is not kept. If a camera photo is refused, add Convert Image to JPEG before the upload.</p>
