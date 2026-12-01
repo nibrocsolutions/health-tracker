@@ -55,6 +55,7 @@ def test_health_and_home_page(client):
     assert "Add a workout picture" in script.text
     assert "iPhone share sheet" in script.text
     assert "circled i" in script.text
+    assert "search box under that sentence" in script.text
     manifest = client.get("/manifest.webmanifest")
     assert manifest.status_code == 200
     assert manifest.json()["share_target"]["action"] == "/share"
