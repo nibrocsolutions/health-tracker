@@ -11,6 +11,13 @@ import pytesseract
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pytesseract import TesseractNotFoundError
 
+try:
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+except Exception:
+    pass
+
 MAX_BYTES = 12_000_000
 
 ACTIVITY_WORDS = (
@@ -55,11 +62,17 @@ class ReadWorkout:
 def read_workout_picture(data: bytes, file_time: str, phone_time: str) -> ReadWorkout:
     if len(data) > MAX_BYTES:
         raise WorkoutPhotoError("That picture is too large.")
+    if not data:
+        raise WorkoutPhotoError(
+            "Daily received an empty picture. In the shortcut, set picture to File and Shortcut Input."
+        )
     try:
         image = Image.open(BytesIO(data))
         image.load()
     except (UnidentifiedImageError, OSError) as exc:
-        raise WorkoutPhotoError("Use a JPEG or PNG picture.") from exc
+        raise WorkoutPhotoError(
+            "Daily couldn't open that picture. In the shortcut, set picture to File and Shortcut Input."
+        ) from exc
     captured = _exif_time(image)
     image = ImageOps.exif_transpose(image)
     parsed = _parse(_ocr(image))

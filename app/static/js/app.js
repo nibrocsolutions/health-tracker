@@ -823,7 +823,7 @@ function renderShareSheet() {
         <li>This step is outside Shortcuts. Open the workout picture, tap the share icon, and tap Daily. If Daily is missing, scroll the apps and tap More.</li>
       </ol>
       <p class="muted">The time in the picture wins. A screenshot usually has none, so Daily uses the time on the phone when you tap Share. To use the day the picture was taken instead, add Get Details of Images, Date Taken, and send that formatted date as a Text field named <code>file_time</code>.</p>
-      <p class="muted">The picture is not kept. If a camera photo is refused, add Convert Image to JPEG before the upload.</p>
+      <p class="muted">The picture is not kept. In the shortcut, the picture field has to be a File set to Shortcut Input. A photo from the iPhone camera is fine.</p>
       <button type="button" class="secondary" data-act="close-sheet">Close</button>
     </div>
   </div>`;
