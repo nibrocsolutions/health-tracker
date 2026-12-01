@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
@@ -27,6 +28,7 @@ from app.service import (
 )
 
 router = APIRouter()
+logger = logging.getLogger("uvicorn.error")
 
 
 def _name_taken(db: Session, name: str, ignore_id: int | None = None) -> bool:
@@ -138,23 +140,68 @@ def _wants_html(request: Request) -> bool:
     return "text/html" in request.headers.get("accept", "")
 
 
+def _share_refused(detail: str, *, as_html: bool) -> Response:
+    logger.warning("Workout share refused: %s", detail)
+    if as_html:
+        return HTMLResponse(share_page(detail, ok=False), status_code=422)
+    raise HTTPException(status_code=422, detail=detail)
+
+
+async def _shared_picture(request: Request) -> tuple[bytes, str, str]:
+    """Accept the picture however the iPhone shortcut happens to send it."""
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type.startswith("image/") or content_type == "application/octet-stream":
+        data = await request.body()
+        if not data:
+            raise WorkoutPhotoError(
+                "Daily received an empty picture. In the shortcut, set picture to File and Shortcut Input."
+            )
+        return data, "", ""
+    form = await request.form()
+    uploads = []
+    texts: dict[str, str] = {}
+    for key, value in form.multi_items():
+        if isinstance(value, str):
+            texts.setdefault(key.lower(), value)
+            continue
+        if hasattr(value, "read"):
+            uploads.append((key.lower(), value))
+    chosen = None
+    for key, upload in uploads:
+        if key in {"picture", "file", "image", "photo"}:
+            chosen = upload
+            break
+    if chosen is None and uploads:
+        chosen = uploads[0][1]
+    if chosen is None:
+        if "picture" in texts:
+            raise WorkoutPhotoError(
+                "The picture field arrived as text. In the shortcut, change picture to File and set it to Shortcut Input."
+            )
+        raise WorkoutPhotoError(
+            "Daily didn't receive a picture. Add a File field named picture and set it to Shortcut Input."
+        )
+    data = await chosen.read()
+    if not data:
+        raise WorkoutPhotoError(
+            "Daily received an empty picture. In the shortcut, set picture to File and Shortcut Input."
+        )
+    return data, texts.get("file_time", ""), texts.get("phone_time", "")
+
+
 async def _accept_share(
     person: Person,
-    picture: UploadFile,
+    data: bytes,
     file_time: str,
     phone_time: str,
     db: Session,
     *,
     as_html: bool,
 ) -> Response:
-    data = await picture.read()
     try:
         result = add_workout_from_picture(db, person.id, data, file_time, phone_time)
     except WorkoutPhotoError as exc:
-        detail = str(exc)
-        if as_html:
-            return HTMLResponse(share_page(detail, ok=False), status_code=422)
-        raise HTTPException(status_code=422, detail=detail) from exc
+        return _share_refused(str(exc), as_html=as_html)
     message = share_message(result)
     if as_html:
         return HTMLResponse(share_page(message, ok=True, logged_on=result["date"]), status_code=201)
@@ -174,21 +221,20 @@ async def _accept_share(
 @router.post("/share/{token}")
 async def share_with_token(
     token: str,
-    picture: UploadFile = File(...),
-    file_time: str = Form(""),
-    phone_time: str = Form(""),
+    request: Request,
     db: Session = Depends(get_db),
 ) -> Response:
     person = person_for_share_token(db, token)
-    return await _accept_share(person, picture, file_time, phone_time, db, as_html=False)
+    try:
+        data, file_time, phone_time = await _shared_picture(request)
+    except WorkoutPhotoError as exc:
+        return _share_refused(str(exc), as_html=False)
+    return await _accept_share(person, data, file_time, phone_time, db, as_html=False)
 
 
 @router.post("/share")
 async def share_for_this_phone(
     request: Request,
-    picture: UploadFile = File(...),
-    file_time: str = Form(""),
-    phone_time: str = Form(""),
     db: Session = Depends(get_db),
 ) -> Response:
     try:
@@ -197,9 +243,13 @@ async def share_for_this_phone(
         if _wants_html(request) and isinstance(exc.detail, str):
             return HTMLResponse(share_page(exc.detail, ok=False), status_code=exc.status_code)
         raise
+    try:
+        data, file_time, phone_time = await _shared_picture(request)
+    except WorkoutPhotoError as exc:
+        return _share_refused(str(exc), as_html=_wants_html(request))
     return await _accept_share(
         person,
-        picture,
+        data,
         file_time,
         phone_time,
         db,

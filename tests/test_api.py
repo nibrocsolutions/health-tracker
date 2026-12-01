@@ -368,7 +368,7 @@ def test_workout_picture_uses_the_time_it_was_taken(client):
         data={"phone_time": "2026-11-03T08:00"},
     )
     assert not_a_picture.status_code == 422
-    assert "JPEG or PNG" in not_a_picture.json()["detail"]
+    assert "couldn't open that picture" in not_a_picture.json()["detail"]
 
 
 def test_workout_picture_without_a_camera_time_uses_the_file_time(client):
@@ -544,6 +544,40 @@ def test_share_sheet_logs_the_picture_for_that_person(client):
     assert again.status_code == 201, again.text
     assert again.json()["kind"] == "weights"
     assert again.json()["message"].startswith("Strength Training added")
+
+
+def test_share_accepts_an_iphone_photo_under_another_field_name(client):
+    person = _person(client, "Harper")
+    token = client.get(f"/api/people/{person['id']}/share").json()["token"]
+    from io import BytesIO
+
+    from PIL import Image
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+    image = Image.open(BytesIO(_picture(["Outdoor Walk", "131 CAL", "1.90 MI"], when="2026:11:03 07:40:00")))
+    heic = BytesIO()
+    image.save(heic, format="HEIF")
+    shared = client.post(
+        f"/share/{token}",
+        files={"Photo": ("walk.heic", heic.getvalue(), "image/heic")},
+        data={"phone_time": "2026-12-01T09:05"},
+    )
+    assert shared.status_code == 201, shared.text
+    assert shared.json()["activity"] == "Outdoor Walk"
+    assert shared.json()["date"] == "2026-11-03"
+    assert shared.json()["calories"] == 131
+
+    text_field = client.post(
+        f"/share/{token}",
+        data={"picture": "Shortcut Input", "phone_time": "2026-11-03T08:00"},
+    )
+    assert text_field.status_code == 422
+    assert "change picture to File" in text_field.json()["detail"]
+
+    missing = client.post(f"/share/{token}", data={"phone_time": "2026-11-03T08:00"})
+    assert missing.status_code == 422
+    assert "didn't receive a picture" in missing.json()["detail"]
 
 
 def test_existing_people_gain_a_share_link_column(client):
