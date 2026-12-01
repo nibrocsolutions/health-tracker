@@ -810,8 +810,8 @@ function renderShareSheet() {
       <h2>iPhone share sheet</h2>
       <p>iPhone will not put this web page in the share sheet. A Shortcut named Daily shows up there with your apps. Set it up once. After that, tap Share, then Daily, and the workout is logged.</p>
       <ol class="steps">
-        <li>Open Shortcuts, tap +, and name it Daily.</li>
-        <li>Tap the info button. Turn on Show in Share Sheet. Let it receive Images.</li>
+        <li>Open Shortcuts and tap +. Stay on the screen that says “Add actions from below to create a shortcut.”</li>
+        <li>At the bottom of that screen, tap Info. It is the circled i, in the row with undo and the play button. Turn on Show in Share Sheet, and set it to receive Images. Tap the name at the top and rename it Daily.</li>
         <li>Add Format Date. Use Current Date. Choose Custom and paste <code>${esc(format)}</code>.</li>
         <li>Add Get Contents of URL. Method POST. Request Body Form. Paste this address.
           ${address}
