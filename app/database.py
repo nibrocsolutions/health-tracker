@@ -41,6 +41,13 @@ def ensure_columns() -> None:
             row[0]
             for row in conn.exec_driver_sql("SELECT name FROM sqlite_master WHERE type = 'table'")
         }
+        if "people" in tables:
+            person_columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(people)")}
+            if "share_token" not in person_columns:
+                conn.exec_driver_sql("ALTER TABLE people ADD COLUMN share_token VARCHAR(43)")
+            conn.exec_driver_sql(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_people_share_token ON people(share_token)"
+            )
         if "days" not in tables:
             return
         columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(days)")}
@@ -48,6 +55,52 @@ def ensure_columns() -> None:
             conn.exec_driver_sql("ALTER TABLE days ADD COLUMN water_glasses INTEGER")
         if "sleep_hours" not in columns:
             conn.exec_driver_sql("ALTER TABLE days ADD COLUMN sleep_hours REAL")
+        if "workouts" not in tables:
+            return
+        workout_info = list(conn.exec_driver_sql("PRAGMA table_info(workouts)"))
+        workout_columns = {row[1]: row for row in workout_info}
+        minutes_required = workout_columns.get("minutes", (0, "", "", 1))[3]
+        if "activity" in workout_columns and not minutes_required:
+            return
+        if minutes_required:
+            conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            conn.exec_driver_sql("DROP TABLE IF EXISTS workouts__new")
+            conn.exec_driver_sql(
+                """
+                CREATE TABLE workouts__new (
+                    id INTEGER NOT NULL PRIMARY KEY,
+                    day_id INTEGER NOT NULL,
+                    kind VARCHAR(20) NOT NULL,
+                    minutes INTEGER,
+                    notes VARCHAR(200) NOT NULL,
+                    created_at DATETIME NOT NULL,
+                    activity VARCHAR(80),
+                    calories INTEGER,
+                    distance_mi FLOAT,
+                    taken_at VARCHAR(5),
+                    FOREIGN KEY(day_id) REFERENCES days (id) ON DELETE CASCADE
+                )
+                """
+            )
+            conn.exec_driver_sql(
+                """
+                INSERT INTO workouts__new (id, day_id, kind, minutes, notes, created_at)
+                SELECT id, day_id, kind, minutes, notes, created_at FROM workouts
+                """
+            )
+            conn.exec_driver_sql("DROP TABLE workouts")
+            conn.exec_driver_sql("ALTER TABLE workouts__new RENAME TO workouts")
+            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+            return
+        additions = (
+            ("activity", "VARCHAR(80)"),
+            ("calories", "INTEGER"),
+            ("distance_mi", "FLOAT"),
+            ("taken_at", "VARCHAR(5)"),
+        )
+        for name, column_type in additions:
+            if name not in workout_columns:
+                conn.exec_driver_sql(f"ALTER TABLE workouts ADD COLUMN {name} {column_type}")
 
 
 def get_db() -> Generator[Session, None, None]:

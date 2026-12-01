@@ -15,6 +15,7 @@ class Person(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(40))
+    share_token: Mapped[str | None] = mapped_column(String(43), unique=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     days: Mapped[list["DayLog"]] = relationship(back_populates="person", cascade="all, delete-orphan")
@@ -66,8 +67,12 @@ class Workout(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     day_id: Mapped[int] = mapped_column(ForeignKey("days.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(String(20))
-    minutes: Mapped[int] = mapped_column(Integer, default=30)
+    minutes: Mapped[int | None] = mapped_column(Integer)
     notes: Mapped[str] = mapped_column(String(200), default="")
+    activity: Mapped[str | None] = mapped_column(String(80), default=None)
+    calories: Mapped[int | None] = mapped_column(Integer, default=None)
+    distance_mi: Mapped[float | None] = mapped_column(Float, default=None)
+    taken_at: Mapped[str | None] = mapped_column(String(5), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     day: Mapped[DayLog] = relationship(back_populates="workouts")

@@ -4,6 +4,7 @@ A day row exists only after something is saved. Clearing the last meal,
 workout, reading, and note removes the row so the calendar stays empty.
 """
 
+import secrets
 from datetime import date, timedelta
 
 from fastapi import HTTPException
@@ -12,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import DayLog, Meal, Person, Workout, utcnow
+from app.photos import read_workout_picture
 from app.queries import get_day, person_or_404, workout_or_404
 from app.schemas import DayWrite, MealsWrite, WorkoutIn
 from app.serialize import day_out, empty_day, mark_out
@@ -145,6 +147,64 @@ def add_workout(db: Session, person_id: int, logged_on: date, payload: WorkoutIn
     return _finish(db, person.id, logged_on, day)
 
 
+def add_workout_from_picture(
+    db: Session,
+    person_id: int,
+    data: bytes,
+    file_time: str,
+    phone_time: str,
+) -> dict:
+    person = person_or_404(db, person_id)
+    read = read_workout_picture(data, file_time, phone_time)
+    logged_on = read.taken.date()
+    day = _ensure_day(db, person, logged_on)
+    day.workouts.append(
+        Workout(
+            day_id=day.id,
+            kind=read.kind,
+            minutes=read.minutes,
+            notes="",
+            activity=read.activity,
+            calories=read.calories,
+            distance_mi=read.distance_mi,
+            taken_at=read.taken.strftime("%H:%M"),
+        )
+    )
+    _touch(day)
+    return {
+        "date": logged_on.isoformat(),
+        "taken_at": read.taken.strftime("%H:%M"),
+        "activity": read.activity,
+        "kind": read.kind,
+        "calories": read.calories,
+        "distance_mi": read.distance_mi,
+        "minutes": read.minutes,
+        "day": _finish(db, person.id, logged_on, day),
+    }
+
+
+def ensure_share_token(db: Session, person_id: int) -> str:
+    person = person_or_404(db, person_id)
+    if person.share_token:
+        return person.share_token
+    for _ in range(5):
+        person.share_token = secrets.token_urlsafe(16)
+        try:
+            db.commit()
+            return person.share_token
+        except IntegrityError:
+            db.rollback()
+            person = person_or_404(db, person_id)
+    raise HTTPException(status_code=500, detail="Couldn't make a share link.")
+
+
+def person_for_share_token(db: Session, token: str) -> Person:
+    person = db.scalar(select(Person).where(Person.share_token == token))
+    if person is None:
+        raise HTTPException(status_code=404, detail="That share link is not on this Daily.")
+    return person
+
+
 def remove_workout(db: Session, workout_id: int) -> dict:
     workout = workout_or_404(db, workout_id)
     day = get_day(db, workout.day.person_id, workout.day.logged_on)
@@ -199,8 +259,8 @@ def progress_for(db: Session, person_id: int, today: date) -> dict:
             continue
         meals += sum(1 for meal in day.meals if meal.protein or meal.side)
         workouts += len(day.workouts)
-        cardio_minutes += sum(item.minutes for item in day.workouts if item.kind == "cardio")
-        weights_minutes += sum(item.minutes for item in day.workouts if item.kind == "weights")
+        cardio_minutes += sum((item.minutes or 0) for item in day.workouts if item.kind == "cardio")
+        weights_minutes += sum((item.minutes or 0) for item in day.workouts if item.kind == "weights")
         water_glasses += day.water_glasses or 0
         sleep_hours += day.sleep_hours or 0
     weights = [

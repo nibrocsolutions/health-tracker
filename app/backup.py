@@ -3,6 +3,7 @@
 The file is JSON so it can be opened, copied, and restored on another Pi.
 """
 
+import re
 from datetime import date, datetime, timezone
 
 from pydantic import ValidationError
@@ -10,7 +11,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models import DayLog, Meal, Person, Workout, utcnow
-from app.schemas import DayWrite, MealIn, PersonIn, WorkoutIn
+from app.schemas import DayWrite, MealIn, PersonIn
 from app.serialize import isoformat_utc
 
 FORMAT = "health-backup"
@@ -72,7 +73,12 @@ def export_backup(db: Session) -> dict:
         "version": VERSION,
         "exported_at": isoformat_utc(datetime.now(timezone.utc)),
         "people": [
-            {"id": person.id, "name": person.name, "created_at": isoformat_utc(person.created_at)}
+            {
+                "id": person.id,
+                "name": person.name,
+                "share_token": person.share_token,
+                "created_at": isoformat_utc(person.created_at),
+            }
             for person in people
         ],
         "days": [
@@ -104,6 +110,10 @@ def export_backup(db: Session) -> dict:
                 "kind": workout.kind,
                 "minutes": workout.minutes,
                 "notes": workout.notes,
+                "activity": workout.activity,
+                "calories": workout.calories,
+                "distance_mi": workout.distance_mi,
+                "taken_at": workout.taken_at,
                 "created_at": isoformat_utc(workout.created_at),
             }
             for workout in workouts
@@ -116,6 +126,7 @@ def _validate(payload: object) -> dict:
         raise BackupError("That file is not a Daily backup.")
     people = []
     seen_people: set[int] = set()
+    seen_tokens: set[str] = set()
     for index, row in enumerate(_require_list(payload, "people"), start=1):
         if not isinstance(row, dict):
             raise BackupError(f"Person {index} is not a record.")
@@ -127,7 +138,14 @@ def _validate(payload: object) -> dict:
             name = PersonIn(name=str(row.get("name", ""))).name
         except ValidationError as exc:
             raise BackupError(f"Person {index}: {_message(exc)}") from exc
-        people.append({"id": person_id, "name": name, "created_at": _parse_dt(row.get("created_at"), f"Person {index}")})
+        people.append(
+            {
+                "id": person_id,
+                "name": name,
+                "share_token": _share_token(row.get("share_token"), index, seen_tokens),
+                "created_at": _parse_dt(row.get("created_at"), f"Person {index}"),
+            }
+        )
 
     days = []
     seen_days: set[int] = set()
@@ -213,25 +231,94 @@ def _validate(payload: object) -> dict:
         if workout_id in seen_workouts:
             raise BackupError(f"Workout {index} repeats an id.")
         seen_workouts.add(workout_id)
-        try:
-            body = WorkoutIn(
-                kind=str(row.get("kind", "")),
-                minutes=row.get("minutes", 30),
-                notes=row.get("notes") or "",
-            )
-        except ValidationError as exc:
-            raise BackupError(f"Workout {index}: {_message(exc)}") from exc
-        workouts.append(
-            {
-                "id": workout_id,
-                "day_id": day_id,
-                "kind": body.kind,
-                "minutes": body.minutes,
-                "notes": body.notes,
-                "created_at": _parse_dt(row.get("created_at"), f"Workout {index}"),
-            }
-        )
+        workouts.append(_workout_row(row, index, workout_id, day_id))
     return {"people": people, "days": days, "meals": meals, "workouts": workouts}
+
+
+def _share_token(value: object, index: int, seen: set[str]) -> str | None:
+    if value is None or value == "":
+        return None
+    token = str(value).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", token):
+        raise BackupError(f"Person {index} has a share link Daily doesn't understand.")
+    if token in seen:
+        raise BackupError(f"Person {index} repeats a share link.")
+    seen.add(token)
+    return token
+
+
+def _workout_row(row: dict, index: int, workout_id: int, day_id: int) -> dict:
+    label = f"Workout {index}"
+    kind = str(row.get("kind", ""))
+    if kind not in {"cardio", "weights"}:
+        raise BackupError(f"{label} needs a kind of cardio or weights.")
+    notes = " ".join(str(row.get("notes") or "").split())
+    if len(notes) > 200:
+        raise BackupError(f"{label} note is too long.")
+    activity = _optional_text(row.get("activity"), 80, f"{label} name")
+    calories = _optional_int(row.get("calories"), 1, 20000, f"{label} calories")
+    distance = _optional_float(row.get("distance_mi"), 0, 200, f"{label} distance")
+    taken_at = _optional_clock(row.get("taken_at"), label)
+    minutes = row.get("minutes", 30)
+    if minutes is None:
+        if not activity and calories is None and distance is None:
+            raise BackupError(f"{label} is empty.")
+    elif isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= 12 * 60:
+        raise BackupError(f"{label} minutes should be between 1 and 720.")
+    return {
+        "id": workout_id,
+        "day_id": day_id,
+        "kind": kind,
+        "minutes": minutes,
+        "notes": notes,
+        "activity": activity,
+        "calories": calories,
+        "distance_mi": distance,
+        "taken_at": taken_at,
+        "created_at": _parse_dt(row.get("created_at"), label),
+    }
+
+
+def _optional_text(value: object, limit: int, label: str) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if len(text) > limit:
+        raise BackupError(f"{label} is too long.")
+    return text
+
+
+def _optional_int(value: object, low: int, high: int, label: str) -> int | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise BackupError(f"{label} is not a number Daily can keep.")
+    return value
+
+
+def _optional_float(value: object, low: float, high: float, label: str) -> float | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise BackupError(f"{label} is not a number Daily can keep.")
+    number = round(float(value), 2)
+    if not low < number <= high:
+        raise BackupError(f"{label} is not a number Daily can keep.")
+    return number
+
+
+def _optional_clock(value: object, label: str) -> str | None:
+    if value is None or value == "":
+        return None
+    text = str(value).strip()
+    if not re.fullmatch(r"\d{2}:\d{2}", text):
+        raise BackupError(f"{label} has a time Daily doesn't understand.")
+    hour, minute = (int(part) for part in text.split(":"))
+    if hour > 23 or minute > 59:
+        raise BackupError(f"{label} has a time Daily doesn't understand.")
+    return text
 
 
 def restore_backup(db: Session, payload: object) -> dict:
@@ -242,7 +329,14 @@ def restore_backup(db: Session, payload: object) -> dict:
     db.execute(delete(Person))
     db.flush()
     for row in data["people"]:
-        db.add(Person(id=row["id"], name=row["name"], created_at=row["created_at"]))
+        db.add(
+            Person(
+                id=row["id"],
+                name=row["name"],
+                share_token=row["share_token"],
+                created_at=row["created_at"],
+            )
+        )
     db.flush()
     for row in data["days"]:
         db.add(DayLog(**row))

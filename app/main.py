@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.api.admin import router as admin_router
@@ -59,6 +59,38 @@ app.mount("/static", FreshStaticFiles(directory=STATIC_DIR), name="static")
 @app.exception_handler(RequestValidationError)
 async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
     return JSONResponse(status_code=422, content={"detail": _plain_error(exc)})
+
+
+MANIFEST = {
+    "name": "Daily",
+    "short_name": "Daily",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#e7f4f2",
+    "theme_color": "#0f6e6b",
+    "icons": [
+        {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    ],
+    "share_target": {
+        "action": "/share",
+        "method": "POST",
+        "enctype": "multipart/form-data",
+        "params": {"files": [{"name": "picture", "accept": ["image/*"]}]},
+    },
+}
+
+
+@app.get("/manifest.webmanifest")
+def manifest() -> JSONResponse:
+    return JSONResponse(MANIFEST, media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/sw.js")
+def service_worker() -> Response:
+    body = (STATIC_DIR / "sw.js").read_text(encoding="utf-8")
+    return Response(body, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/")
