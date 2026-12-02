@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from io import BytesIO
 
 import pytesseract
@@ -84,6 +84,9 @@ def read_workout_picture(data: bytes, file_time: str, phone_time: str) -> ReadWo
         )
     activity, calories, distance, minutes = parsed
     taken = _choose_when(captured, _stamp(file_time), _stamp(phone_time))
+    printed_day = _printed_date(text, taken)
+    if printed_day is not None:
+        taken = taken.replace(year=printed_day.year, month=printed_day.month, day=printed_day.day)
     printed_clock, printed_minutes = _printed_time(text)
     if printed_clock is not None:
         taken = taken.replace(hour=printed_clock[0], minute=printed_clock[1], second=0, microsecond=0)
@@ -148,12 +151,7 @@ def _ocr(image: Image.Image) -> str:
 def _parse(text: str) -> tuple[str, int | None, float | None, int | None] | None:
     lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
     blob = " ".join(lines)
-    calories = None
-    calorie_match = re.search(r"\b(\d{1,5})\s*CAL\b", blob, re.I)
-    if calorie_match:
-        value = int(calorie_match.group(1))
-        if 1 <= value <= 20000:
-            calories = value
+    calories = _calories(blob)
     distance = None
     distance_match = re.search(r"\b(\d+(?:\.\d+)?)\s*(MI|KM)\b", blob, re.I)
     if distance_match:
@@ -177,6 +175,18 @@ def _parse(text: str) -> tuple[str, int | None, float | None, int | None] | None
     if activity is None:
         return None
     return activity, calories, distance, minutes
+
+
+def _calories(blob: str) -> int | None:
+    # A dark workout card often splits 131 into "13 1CAL".
+    joined = re.sub(r"\b(\d{1,4})\s(\d)\s*(?=CAL\b)", r"\1\2", blob, flags=re.I)
+    match = re.search(r"\b(\d{1,5})\s*CAL\b", joined, re.I)
+    if match is None:
+        return None
+    value = int(match.group(1))
+    if 1 <= value <= 20000:
+        return value
+    return None
 
 
 def _minutes(lines: list[str], blob: str) -> int | None:
@@ -209,7 +219,75 @@ _RANGE = re.compile(
 _CLOCK = re.compile(rf"\b(\d{{1,2}}):(\d{{2}})\s*{_MERIDIAN}\b", re.I)
 _PACE_UNIT = r"(mi|mile|miles|km|kms|kilometer|kilometers)"
 _PACE = re.compile(rf"\b(\d{{1,2}})\s*:\s*(\d{{2}})\s*(?:min(?:ute)?s?)?\s*/\s*{_PACE_UNIT}\b", re.I)
-_PACE_QUOTE = re.compile(rf"\b(\d{{1,2}})\s*['′]\s*(\d{{2}})\s*[\"″]?\s*/\s*{_PACE_UNIT}\b", re.I)
+_PACE_QUOTE = re.compile(rf"\b(\d{{1,2}})\s*['′°]\s*(\d{{2}})\s*[\"″]?\s*/\s*{_PACE_UNIT}\b", re.I)
+_MONTH_NUMBERS = {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+_MONTH = (
+    r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+)
+_WEEKDAY = r"(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*"
+_NAMED_DATE = re.compile(
+    rf"\b(?:{_WEEKDAY}[,.]?\s+)?({_MONTH})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:[,.]?\s+((?:19|20)\d{{2}}))?\b",
+    re.I,
+)
+_ISO_DATE = re.compile(r"\b((?:19|20)\d{2})-(\d{2})-(\d{2})\b")
+_SLASH_DATE = re.compile(r"\b(\d{1,2})/(\d{1,2})/((?:19|20)\d{2}|\d{2})\b")
+
+
+def _printed_date(text: str, reference: datetime) -> date | None:
+    """Calendar day printed on the workout, ahead of when the screenshot was shared."""
+    for match in _NAMED_DATE.finditer(text):
+        found = _resolve_date(match.group(3), _MONTH_NUMBERS[match.group(1).lower()[:3]], int(match.group(2)), reference)
+        if found is not None:
+            return found
+    for match in _ISO_DATE.finditer(text):
+        found = _resolve_date(match.group(1), int(match.group(2)), int(match.group(3)), reference)
+        if found is not None:
+            return found
+    for match in _SLASH_DATE.finditer(text):
+        year = int(match.group(3))
+        if year < 100:
+            year += 2000
+        found = _resolve_date(str(year), int(match.group(1)), int(match.group(2)), reference)
+        if found is not None:
+            return found
+    for line in text.splitlines():
+        if re.fullmatch(r"[\W_]*yesterday[\W_]*", line.strip(), re.I):
+            return reference.date() - timedelta(days=1)
+        if re.fullmatch(r"[\W_]*today[\W_]*", line.strip(), re.I):
+            return reference.date()
+    return None
+
+
+def _resolve_date(year: str | None, month: int, day: int, reference: datetime) -> date | None:
+    chosen = int(year) if year else reference.year
+    found = _real_date(chosen, month, day)
+    latest = reference.date() + timedelta(days=1)
+    if found is not None and year is None and found > latest:
+        found = _real_date(chosen - 1, month, day)
+    if found is None or found < date(2015, 1, 1) or found > latest:
+        return None
+    return found
+
+
+def _real_date(year: int, month: int, day: int) -> date | None:
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
 
 
 def _printed_time(text: str) -> tuple[tuple[int, int] | None, int | None]:
