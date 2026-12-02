@@ -430,6 +430,18 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
   padding: 0 4px;
   border-radius: 6px;
 }
+.checks {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin: 0;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.checks legend { font-weight: 700; padding: 0 4px; }
+.checks label { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.checks input { width: 22px; height: 22px; accent-color: var(--teal); }
 .copyline { display: flex; gap: 8px; align-items: center; }
 .copyline input { flex: 1; min-width: 0; }
 .copyline button { flex: none; }

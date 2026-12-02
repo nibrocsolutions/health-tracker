@@ -57,6 +57,7 @@ def test_health_and_home_page(client):
     assert "circled i" in script.text
     assert "search box under that sentence" in script.text
     assert "Continue Shortcut in App" in script.text
+    assert "Who gets this workout" in script.text
     assert "handoff" in script.text
     assert "405" in script.text
     manifest = client.get("/manifest.webmanifest")
@@ -548,6 +549,55 @@ def test_share_sheet_logs_the_picture_for_that_person(client):
     assert again.status_code == 201, again.text
     assert again.json()["kind"] == "weights"
     assert again.json()["message"].startswith("Strength Training added")
+
+
+def test_one_picture_is_added_for_each_checked_person(client):
+    rob = _person(client, "Rob")
+    jenny = _person(client, "Jenny")
+    link = client.get("/api/share-link", params=[("person_id", rob["id"]), ("person_id", jenny["id"])])
+    assert link.status_code == 200, link.text
+    body = link.json()
+    assert body["names"] == ["Jenny", "Rob"]
+    assert body["url"] == f"https://health.nibrocsolutions.com/share/{body['token']}"
+    again = client.get("/api/share-link", params=[("person_id", jenny["id"]), ("person_id", rob["id"])])
+    assert again.json()["token"] == body["token"]
+    alone = client.get("/api/share-link", params={"person_id": rob["id"]})
+    assert alone.json()["token"] == client.get(f"/api/people/{rob['id']}/share").json()["token"]
+    assert alone.json()["token"] != body["token"]
+
+    picture = _picture(["Outdoor Walk", "131 CAL", "1.90 MI"], when="2026:11:03 07:40:00")
+    shared = client.post(
+        f"/share/{body['token']}",
+        files={"picture": ("walk.jpg", picture, "image/jpeg")},
+        data={"phone_time": "2026-12-01T09:05"},
+    )
+    assert shared.status_code == 201, shared.text
+    assert shared.json()["message"] == "Outdoor Walk added for Jenny and Rob for Tue, Nov 3 at 7:40 AM."
+    assert shared.json()["names"] == ["Jenny", "Rob"]
+    for person in (rob, jenny):
+        day = client.get(f"/api/days/{person['id']}/2026-11-03").json()
+        assert day["workouts"][0]["activity"] == "Outdoor Walk"
+        assert day["workouts"][0]["calories"] == 131
+
+    exported = client.get("/api/admin/export").json()
+    assert exported["share_groups"][0]["token"] == body["token"]
+    restored = client.post("/api/admin/import", json=exported)
+    assert restored.status_code == 200, restored.text
+    kept = client.post(
+        f"/share/{body['token']}",
+        files={"picture": ("walk.jpg", picture, "image/jpeg")},
+        data={"phone_time": "2026-12-01T09:05"},
+    )
+    assert kept.status_code == 201, kept.text
+
+    removed = client.delete(f"/api/people/{rob['id']}")
+    assert removed.status_code == 204, removed.text
+    gone = client.post(
+        f"/share/{body['token']}",
+        files={"picture": ("walk.jpg", picture, "image/jpeg")},
+        data={"phone_time": "2026-12-01T09:05"},
+    )
+    assert gone.status_code == 404
 
 
 def test_share_accepts_an_iphone_photo_under_another_field_name(client):

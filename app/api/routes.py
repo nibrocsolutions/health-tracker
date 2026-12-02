@@ -1,7 +1,7 @@
 import logging
 from datetime import date
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -17,10 +17,12 @@ from app.share import share_message, share_page
 from app.service import (
     add_workout,
     add_workout_from_picture,
+    add_workout_for_people,
     ensure_share_token,
     marks_between,
-    person_for_share_token,
+    people_for_share_token,
     progress_for,
+    share_link_for,
     read_day,
     remove_person,
     remove_workout,
@@ -120,6 +122,11 @@ def share_link(person_id: int, db: Session = Depends(get_db)) -> dict:
     return {"token": token, "url": f"{settings.public_base}/share/{token}"}
 
 
+@router.get("/api/share-link")
+def share_link_for_people(person_id: list[int] = Query(), db: Session = Depends(get_db)) -> dict:
+    return share_link_for(db, person_id)
+
+
 def _person_for_cookie(db: Session, request: Request) -> Person:
     raw = request.cookies.get("daily_person", "")
     if raw.isdigit():
@@ -191,7 +198,7 @@ async def _shared_picture(request: Request) -> tuple[bytes, str, str]:
 
 
 async def _accept_share(
-    person: Person,
+    people: list[Person],
     data: bytes,
     file_time: str,
     phone_time: str,
@@ -200,7 +207,7 @@ async def _accept_share(
     as_html: bool,
 ) -> Response:
     try:
-        result = add_workout_from_picture(db, person.id, data, file_time, phone_time)
+        result = add_workout_for_people(db, people, data, file_time, phone_time)
     except WorkoutPhotoError as exc:
         return _share_refused(str(exc), as_html=as_html)
     message = share_message(result)
@@ -216,6 +223,7 @@ async def _accept_share(
         "distance_mi": result["distance_mi"],
         "pace": result["pace"],
         "minutes": result["minutes"],
+        "names": result["names"],
     }
     return JSONResponse(body, status_code=201)
 
@@ -226,12 +234,12 @@ async def share_with_token(
     request: Request,
     db: Session = Depends(get_db),
 ) -> Response:
-    person = person_for_share_token(db, token)
+    people = people_for_share_token(db, token)
     try:
         data, file_time, phone_time = await _shared_picture(request)
     except WorkoutPhotoError as exc:
         return _share_refused(str(exc), as_html=False)
-    return await _accept_share(person, data, file_time, phone_time, db, as_html=False)
+    return await _accept_share(people, data, file_time, phone_time, db, as_html=False)
 
 
 @router.post("/share")
@@ -250,7 +258,7 @@ async def share_for_this_phone(
     except WorkoutPhotoError as exc:
         return _share_refused(str(exc), as_html=_wants_html(request))
     return await _accept_share(
-        person,
+        [person],
         data,
         file_time,
         phone_time,
