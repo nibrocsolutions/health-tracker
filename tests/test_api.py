@@ -676,6 +676,28 @@ def test_picture_time_and_pace_are_kept(client):
     assert loaded["workouts"][0]["pace"] is None
 
 
+def test_printed_date_on_the_picture_beats_the_share_day(client):
+    person = _person(client, "Drew")
+    picture = _picture(
+        ["Tue, Dec 1", "Outdoor Walk", "7:53 AM - 8:29 AM", "131 CAL", "1.90 MI"],
+        when="2026:12:02 10:16:00",
+    )
+    added = client.post(
+        f"/api/people/{person['id']}/workout-photo",
+        files={"picture": ("walk.jpg", picture, "image/jpeg")},
+        data={"file_time": "2026-12-02T10:16", "phone_time": "2026-12-02T10:16"},
+    )
+    assert added.status_code == 201, added.text
+    body = added.json()
+    assert body["date"] == "2026-12-01"
+    assert body["taken_at"] == "07:53"
+    assert body["minutes"] == 36
+    assert body["activity"] == "Outdoor Walk"
+    assert body["calories"] == 131
+    assert client.get(f"/api/days/{person['id']}/2026-12-02").json()["id"] is None
+    assert client.get(f"/api/days/{person['id']}/2026-12-01").json()["workouts"][0]["taken_at"] == "07:53"
+
+
 def test_existing_people_gain_a_share_link_column(client):
     person = _person(client, "Casey")
     from app.database import engine, ensure_columns
