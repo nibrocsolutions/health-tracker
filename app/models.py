@@ -21,6 +21,23 @@ class Person(Base):
     days: Mapped[list["DayLog"]] = relationship(back_populates="person", cascade="all, delete-orphan")
 
 
+class ShareGroup(Base):
+    __tablename__ = "share_groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(43), unique=True)
+    members_key: Mapped[str] = mapped_column(String(240), unique=True)
+
+
+class ShareMember(Base):
+    __tablename__ = "share_members"
+    __table_args__ = (UniqueConstraint("group_id", "person_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("share_groups.id", ondelete="CASCADE"))
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id", ondelete="CASCADE"))
+
+
 class DayLog(Base):
     __tablename__ = "days"
     __table_args__ = (UniqueConstraint("person_id", "logged_on"),)

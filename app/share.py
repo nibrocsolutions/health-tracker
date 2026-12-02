@@ -13,6 +13,9 @@ def share_message(result: dict) -> str:
     label = f"{weekday}, {MONTHS[logged.month - 1]} {logged.day}"
     clock = _clock(result.get("taken_at"))
     when = f" at {clock}" if clock else ""
+    names = [name for name in result.get("names") or [] if name]
+    if len(names) > 1:
+        return f"{result['activity']} added for {_join_names(names)} for {label}{when}."
     return f"{result['activity']} added for {label}{when}."
 
 
@@ -46,6 +49,12 @@ def share_page(message: str, *, ok: bool, logged_on: str | None = None) -> str:
 </body>
 </html>
 """
+
+
+def _join_names(names: list[str]) -> str:
+    if len(names) == 2:
+        return f"{names[0]} and {names[1]}"
+    return ", ".join(names[:-1]) + f", and {names[-1]}"
 
 
 def _clock(value: str | None) -> str:

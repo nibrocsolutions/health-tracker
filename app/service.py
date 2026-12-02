@@ -12,7 +12,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import DayLog, Meal, Person, Workout, utcnow
+from app.models import DayLog, Meal, Person, ShareGroup, ShareMember, Workout, utcnow
 from app.photos import read_workout_picture
 from app.queries import get_day, person_or_404, workout_or_404
 from app.schemas import DayWrite, MealsWrite, WorkoutIn
@@ -147,15 +147,7 @@ def add_workout(db: Session, person_id: int, logged_on: date, payload: WorkoutIn
     return _finish(db, person.id, logged_on, day)
 
 
-def add_workout_from_picture(
-    db: Session,
-    person_id: int,
-    data: bytes,
-    file_time: str,
-    phone_time: str,
-) -> dict:
-    person = person_or_404(db, person_id)
-    read = read_workout_picture(data, file_time, phone_time)
+def _store_picture(db: Session, person: Person, read) -> dict:
     logged_on = read.taken.date()
     day = _ensure_day(db, person, logged_on)
     day.workouts.append(
@@ -185,6 +177,36 @@ def add_workout_from_picture(
     }
 
 
+def add_workout_from_picture(
+    db: Session,
+    person_id: int,
+    data: bytes,
+    file_time: str,
+    phone_time: str,
+) -> dict:
+    person = person_or_404(db, person_id)
+    read = read_workout_picture(data, file_time, phone_time)
+    return _store_picture(db, person, read)
+
+
+def add_workout_for_people(
+    db: Session,
+    people: list[Person],
+    data: bytes,
+    file_time: str,
+    phone_time: str,
+) -> dict:
+    if not people:
+        raise HTTPException(status_code=404, detail="That share link is not on this Daily.")
+    read = read_workout_picture(data, file_time, phone_time)
+    result = None
+    for person in people:
+        result = _store_picture(db, person, read)
+    result = dict(result)
+    result["names"] = [person.name for person in people]
+    return result
+
+
 def ensure_share_token(db: Session, person_id: int) -> str:
     person = person_or_404(db, person_id)
     if person.share_token:
@@ -200,11 +222,94 @@ def ensure_share_token(db: Session, person_id: int) -> str:
     raise HTTPException(status_code=500, detail="Couldn't make a share link.")
 
 
-def person_for_share_token(db: Session, token: str) -> Person:
+def people_for_share_token(db: Session, token: str) -> list[Person]:
     person = db.scalar(select(Person).where(Person.share_token == token))
-    if person is None:
+    if person is not None:
+        return [person]
+    group = db.scalar(select(ShareGroup).where(ShareGroup.token == token))
+    if group is None:
         raise HTTPException(status_code=404, detail="That share link is not on this Daily.")
-    return person
+    people = list(
+        db.scalars(
+            select(Person)
+            .join(ShareMember, ShareMember.person_id == Person.id)
+            .where(ShareMember.group_id == group.id)
+            .order_by(Person.name)
+        )
+    )
+    if not people:
+        raise HTTPException(status_code=404, detail="That share link is not on this Daily.")
+    return people
+
+
+def share_link_for(db: Session, person_ids: list[int]) -> dict:
+    from app.config import settings
+
+    chosen: list[Person] = []
+    seen: set[int] = set()
+    for person_id in person_ids:
+        if person_id in seen:
+            continue
+        seen.add(person_id)
+        chosen.append(person_or_404(db, person_id))
+    if not chosen:
+        raise HTTPException(status_code=422, detail="Pick at least one person.")
+    if len(chosen) > 20:
+        raise HTTPException(status_code=422, detail="Pick 20 people or fewer.")
+    chosen.sort(key=lambda person: person.id)
+    if len(chosen) == 1:
+        token = ensure_share_token(db, chosen[0].id)
+    else:
+        token = _ensure_group_token(db, chosen)
+    return {
+        "token": token,
+        "url": f"{settings.public_base}/share/{token}",
+        "names": sorted(person.name for person in chosen),
+    }
+
+
+def _ensure_group_token(db: Session, people: list[Person]) -> str:
+    key = ",".join(str(person.id) for person in people)
+    existing = db.scalar(select(ShareGroup).where(ShareGroup.members_key == key))
+    if existing is not None:
+        return existing.token
+    for _ in range(5):
+        token = secrets.token_urlsafe(16)
+        if db.scalar(select(Person.id).where(Person.share_token == token)):
+            continue
+        group = ShareGroup(token=token, members_key=key)
+        db.add(group)
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            existing = db.scalar(select(ShareGroup).where(ShareGroup.members_key == key))
+            if existing is not None:
+                return existing.token
+            continue
+        for person in people:
+            db.add(ShareMember(group_id=group.id, person_id=person.id))
+        _commit(db)
+        return token
+    raise HTTPException(status_code=500, detail="Couldn't make a share link.")
+
+
+def drop_person_from_share_groups(db: Session, person_id: int) -> None:
+    memberships = list(db.scalars(select(ShareMember).where(ShareMember.person_id == person_id)))
+    group_ids = {item.group_id for item in memberships}
+    for item in memberships:
+        db.delete(item)
+    db.flush()
+    for group_id in group_ids:
+        group = db.get(ShareGroup, group_id)
+        if group is None:
+            continue
+        remaining = list(db.scalars(select(ShareMember.person_id).where(ShareMember.group_id == group_id)))
+        if len(remaining) < 2:
+            db.execute(delete(ShareMember).where(ShareMember.group_id == group_id))
+            db.delete(group)
+        else:
+            group.members_key = ",".join(str(pid) for pid in sorted(remaining))
 
 
 def remove_workout(db: Session, workout_id: int) -> dict:
@@ -308,6 +413,7 @@ def progress_for(db: Session, person_id: int, today: date) -> dict:
 
 
 def remove_person(db: Session, person: Person) -> None:
+    drop_person_from_share_groups(db, person.id)
     day_ids = list(db.scalars(select(DayLog.id).where(DayLog.person_id == person.id)))
     if day_ids:
         db.execute(delete(Workout).where(Workout.day_id.in_(day_ids)))

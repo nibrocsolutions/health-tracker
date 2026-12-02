@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.models import DayLog, Meal, Person, Workout, utcnow
+from app.models import DayLog, Meal, Person, ShareGroup, ShareMember, Workout, utcnow
 from app.schemas import DayWrite, MealIn, PersonIn
 from app.serialize import isoformat_utc
 
@@ -68,6 +68,7 @@ def export_backup(db: Session) -> dict:
     days = db.scalars(select(DayLog).order_by(DayLog.id)).all()
     meals = db.scalars(select(Meal).order_by(Meal.id)).all()
     workouts = db.scalars(select(Workout).order_by(Workout.id)).all()
+    groups = db.scalars(select(ShareGroup).order_by(ShareGroup.id)).all()
     return {
         "format": FORMAT,
         "version": VERSION,
@@ -119,6 +120,13 @@ def export_backup(db: Session) -> dict:
             }
             for workout in workouts
         ],
+        "share_groups": [
+            {
+                "token": group.token,
+                "person_ids": [int(part) for part in group.members_key.split(",") if part],
+            }
+            for group in groups
+        ],
     }
 
 
@@ -147,6 +155,7 @@ def _validate(payload: object) -> dict:
                 "created_at": _parse_dt(row.get("created_at"), f"Person {index}"),
             }
         )
+    share_groups = _share_groups(payload, seen_people, seen_tokens)
 
     days = []
     seen_days: set[int] = set()
@@ -233,7 +242,43 @@ def _validate(payload: object) -> dict:
             raise BackupError(f"Workout {index} repeats an id.")
         seen_workouts.add(workout_id)
         workouts.append(_workout_row(row, index, workout_id, day_id))
-    return {"people": people, "days": days, "meals": meals, "workouts": workouts}
+    return {"people": people, "days": days, "meals": meals, "workouts": workouts, "share_groups": share_groups}
+
+
+def _share_groups(payload: dict, seen_people: set[int], seen_tokens: set[str]) -> list[dict]:
+    raw = payload.get("share_groups", [])
+    if raw is None:
+        raw = []
+    if not isinstance(raw, list):
+        raise BackupError("The backup's share links are not a list.")
+    groups = []
+    seen_keys: set[str] = set()
+    for index, row in enumerate(raw, start=1):
+        label = f"Share link {index}"
+        if not isinstance(row, dict):
+            raise BackupError(f"{label} is not a record.")
+        person_ids = row.get("person_ids")
+        if not isinstance(person_ids, list) or len(person_ids) < 2:
+            raise BackupError(f"{label} needs at least two people.")
+        ids: list[int] = []
+        for person_id in person_ids:
+            parsed = _ident(person_id, label)
+            if parsed not in seen_people:
+                raise BackupError(f"{label} belongs to a person who is not in the file.")
+            if parsed not in ids:
+                ids.append(parsed)
+        ids.sort()
+        if len(ids) < 2:
+            raise BackupError(f"{label} needs at least two people.")
+        key = ",".join(str(person_id) for person_id in ids)
+        if key in seen_keys:
+            raise BackupError(f"{label} repeats a set of people.")
+        seen_keys.add(key)
+        token = _share_token(row.get("token"), index, seen_tokens)
+        if not token:
+            raise BackupError(f"{label} needs a token.")
+        groups.append({"token": token, "person_ids": ids})
+    return groups
 
 
 def _share_token(value: object, index: int, seen: set[str]) -> str | None:
@@ -339,6 +384,8 @@ def _optional_clock(value: object, label: str) -> str | None:
 
 def restore_backup(db: Session, payload: object) -> dict:
     data = _validate(payload)
+    db.execute(delete(ShareMember))
+    db.execute(delete(ShareGroup))
     db.execute(delete(Workout))
     db.execute(delete(Meal))
     db.execute(delete(DayLog))
@@ -361,6 +408,13 @@ def restore_backup(db: Session, payload: object) -> dict:
         db.add(Meal(**row))
     for row in data["workouts"]:
         db.add(Workout(**row))
+    db.flush()
+    for row in data["share_groups"]:
+        group = ShareGroup(token=row["token"], members_key=",".join(str(person_id) for person_id in row["person_ids"]))
+        db.add(group)
+        db.flush()
+        for person_id in row["person_ids"]:
+            db.add(ShareMember(group_id=group.id, person_id=person_id))
     db.commit()
     return {
         "people": len(data["people"]),

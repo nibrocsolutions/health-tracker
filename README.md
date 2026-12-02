@@ -75,7 +75,8 @@ pytest
 | GET, PUT | `/api/days/{person_id}/{date}` | One day: feeling, note, weight, blood pressure, glasses of water, hours of sleep |
 | PUT | `/api/days/{person_id}/{date}/meals` | All six meals |
 | POST | `/api/people/{person_id}/workout-photo` | Read a workout picture and file it on the day it was taken |
-| GET | `/api/people/{person_id}/share` | Address token for the iPhone share shortcut |
+| GET | `/api/people/{person_id}/share` | Address token for one person |
+| GET | `/api/share-link?person_id=` | Address token for one person, or for every person id you repeat |
 | POST | `/share/{token}` | The shortcut sends a workout picture here |
 | POST | `/api/days/{person_id}/{date}/workouts` | Add a cardio or weights session |
 | DELETE | `/api/workouts/{id}` | Remove a session |
@@ -97,7 +98,7 @@ pytest
 ## Notes
 
 - The phone opens [https://health.nibrocsolutions.com](https://health.nibrocsolutions.com). Anyone who can open that address can read and change the logs, and anyone who can open `/admin` can export or replace the whole database. There is no password.
-- The iPhone shortcut posts the picture to `https://health.nibrocsolutions.com/share/` plus that person's token. After this address changed, replace the address in the shortcut's Get Contents of URL action.
+- The iPhone shortcut posts the picture to `https://health.nibrocsolutions.com/share/` plus a token. Check more than one person in the share sheet and that same picture is added to each of them. Paste the new address into Get Contents of URL.
 - The image is the multi-arch `python:3.12-slim` image, so it runs on a 64-bit Raspberry Pi and on a normal PC.
 
 ## Project layout

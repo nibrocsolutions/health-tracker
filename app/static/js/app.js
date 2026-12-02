@@ -27,6 +27,8 @@ const state = {
   error: "",
   notice: "",
   shareUrl: "",
+  shareIds: [],
+  shareRequest: 0,
   shareCopied: false,
   busy: false,
   scrollPending: false,
@@ -810,6 +812,11 @@ function renderShareSheet() {
     <div class="sheet stack" role="dialog" aria-modal="true" aria-label="iPhone share sheet">
       <h2>iPhone share sheet</h2>
       <p>iPhone will not put this web page in the share sheet. A Shortcut named Daily shows up there with your apps. Set it up once. After that, tap Share, then Daily, and the workout is logged.</p>
+      <fieldset class="checks">
+        <legend>Who gets this workout</legend>
+        ${shareChoices()}
+        <p class="muted">${esc(shareWho())}</p>
+      </fieldset>
       <ol class="steps">
         <li>Open Shortcuts and tap +. Stay on the screen that says “Add actions from below to create a shortcut.”</li>
         <li>At the bottom of that screen, tap Info. It is the circled i, in the row with undo and the play button. Turn on Show in Share Sheet, and set it to receive Images. Tap the name at the top and rename it Daily.</li>
@@ -829,6 +836,39 @@ function renderShareSheet() {
       <button type="button" class="secondary" data-act="close-sheet">Close</button>
     </div>
   </div>`;
+}
+
+function shareChoices() {
+  return state.people.map((person) => {
+    const on = state.shareIds.includes(person.id);
+    return `<label><input type="checkbox" data-act="share-person" data-id="${person.id}" ${on ? "checked" : ""}> ${esc(person.name)}</label>`;
+  }).join("");
+}
+
+function shareWho() {
+  const names = state.people.filter((person) => state.shareIds.includes(person.id)).map((person) => person.name);
+  if (names.length > 1) {
+    const last = names[names.length - 1];
+    const listed = names.length === 2 ? `${names[0]} and ${last}` : `${names.slice(0, -1).join(", ")}, and ${last}`;
+    return `${listed} each get this workout. Replace the address in the shortcut with the one below.`;
+  }
+  return names.length ? `${names[0]} gets this workout.` : "Pick at least one person.";
+}
+
+function loadShareUrl() {
+  const request = ++state.shareRequest;
+  const ids = state.shareIds.length ? state.shareIds : [state.personId];
+  const query = ids.map((id) => `person_id=${encodeURIComponent(id)}`).join("&");
+  api(`/api/share-link?${query}`).then((info) => {
+    if (request !== state.shareRequest) return;
+    state.shareUrl = info.url || `${location.origin}/share/${info.token}`;
+    paintOverlay();
+  }).catch((err) => {
+    if (request !== state.shareRequest) return;
+    state.sheet = null;
+    showError(err.message || "That didn't go through.");
+    paintOverlay();
+  });
 }
 
 function renderSheet() {
@@ -1190,6 +1230,7 @@ document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-act]");
   if (!button) return;
   const act = button.dataset.act;
+  if (act === "share-person") return;
   if (act === "jump") {
     document.getElementById(button.dataset.target)?.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
@@ -1206,15 +1247,10 @@ document.addEventListener("click", (event) => {
     state.sheet = "share";
     state.confirm = null;
     state.shareCopied = false;
+    state.shareIds = state.personId ? [state.personId] : [];
+    state.shareUrl = "";
     paintOverlay();
-    api(`/api/people/${state.personId}/share`).then((info) => {
-      state.shareUrl = info.url || `${location.origin}/share/${info.token}`;
-      paintOverlay();
-    }).catch((err) => {
-      state.sheet = null;
-      showError(err.message || "That didn't go through.");
-      paintOverlay();
-    });
+    loadShareUrl();
     return;
   }
   if (act === "copy-share") {
@@ -1390,6 +1426,22 @@ async function addWorkoutPhoto(file) {
 
 document.addEventListener("change", (event) => {
   const input = event.target;
+  if (input instanceof HTMLInputElement && input.dataset.act === "share-person") {
+    const id = Number(input.dataset.id);
+    const ids = new Set(state.shareIds);
+    if (input.checked) ids.add(id);
+    else ids.delete(id);
+    if (!ids.size) {
+      input.checked = true;
+      return;
+    }
+    state.shareIds = [...ids];
+    state.shareCopied = false;
+    state.shareUrl = "";
+    paintOverlay();
+    loadShareUrl();
+    return;
+  }
   if (!(input instanceof HTMLInputElement) || input.id !== "workout-photo") return;
   const file = input.files && input.files[0];
   input.value = "";
