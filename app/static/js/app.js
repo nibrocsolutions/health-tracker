@@ -21,6 +21,7 @@ const state = {
   day: null,
   marks: {},
   progress: null,
+  advent: null,
   admin: null,
   sheet: null,
   confirm: null,
@@ -376,6 +377,9 @@ async function load() {
   }
   state.people = await api("/api/people");
   if (state.personId && !state.people.some((person) => person.id === state.personId)) clearPerson();
+  if (state.tab === "advent") {
+    state.advent = await api(`/api/advent?today=${encodeURIComponent(todayISO())}`);
+  }
   if (!state.personId) {
     state.day = null;
     state.progress = null;
@@ -448,6 +452,7 @@ function renderWelcome() {
   return `<section class="stack">
     <h1>Daily</h1>
     <p class="lede">A health log for each person. Six small meals, water, sleep, movement, and how the day feels. Weight and blood pressure only when you want them.</p>
+    <button type="button" class="secondary" data-act="open-advent">Advent Adventure</button>
     ${picks ? `<div class="stack">${picks}</div>` : ""}
     <form class="card stack" data-act="welcome">
       <label class="field">Who is this log for?
@@ -798,6 +803,121 @@ function renderProgress() {
     </section>`;
 }
 
+const ADVENT_STARS = [
+  [7, 16, 2], [16, 8, 1.5], [28, 22, 1.5], [40, 10, 2], [54, 18, 1],
+  [66, 7, 1.5], [78, 20, 2], [90, 11, 1.5], [22, 36, 1], [48, 32, 1.5], [84, 34, 1],
+];
+
+function starSvg(className) {
+  return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.2 14.7 8.1 22 8.7 16.5 13.3 18.3 20.6 12 16.7 5.7 20.6 7.5 13.3 2 8.7 9.3 8.1Z"/></svg>`;
+}
+
+function adventPercent(miles, goal) {
+  const total = Number(goal) || 0;
+  if (!total) return 0;
+  return Math.max(0, Math.min(100, (Number(miles) / total) * 100));
+}
+
+function adventMeta(walk) {
+  const parts = [];
+  if (walk.miles) parts.push(`${formatMiles(walk.miles)} mi`);
+  if (walk.minutes) parts.push(`${walk.minutes} min`);
+  if (walk.pace) parts.push(walk.pace);
+  if (walk.calories) parts.push(`${walk.calories} cal`);
+  if (walk.taken_at) parts.push(formatClock(walk.taken_at));
+  return parts.join(" · ");
+}
+
+function renderAdvent() {
+  const info = state.advent;
+  if (!info) {
+    return `${header()}${banners()}<p class="muted">The road didn't load.</p><button type="button" class="secondary" data-act="reload">Try again</button>`;
+  }
+  const pct = adventPercent(info.miles, info.goal_miles);
+  const here = pct.toFixed(2);
+  const stars = ADVENT_STARS.map(([x, y, size]) => (
+    `<i style="left:${x}%;top:${y}%;width:${size}px;height:${size}px"></i>`
+  )).join("");
+  const status = info.reached
+    ? "They have walked the road to Bethlehem."
+    : info.miles
+      ? `${formatMiles(info.miles_left)} miles still lie between them and Bethlehem.`
+      : "Each walk from December 1 through December 24 moves them toward Bethlehem.";
+  const tally = info.minutes || info.days_on_road
+    ? `<p class="night-tally">${info.minutes} minutes · ${info.days_on_road} day${info.days_on_road === 1 ? "" : "s"} on the road</p>`
+    : "";
+  const people = info.people.map((person) => {
+    if (!person.found) {
+      return `<article class="companion"><h2>${esc(person.name)}</h2><p>Not on this Daily yet.</p></article>`;
+    }
+    const detail = person.walks
+      ? `${person.walks} session${person.walks === 1 ? "" : "s"} · ${person.minutes} min`
+      : "No movement in these days yet.";
+    return `<article class="companion">
+      <h2>${esc(person.name)}</h2>
+      <b>${formatMiles(person.miles) || "0"}</b>
+      <span>miles</span>
+      <p>${esc(detail)}</p>
+    </article>`;
+  }).join("");
+  const doors = info.days.map((day) => {
+    const classes = ["door"];
+    if (day.miles) classes.push("walked");
+    else if (day.minutes) classes.push("moved");
+    if (day.today) classes.push("today");
+    if (day.future) classes.push("ahead");
+    const mark = day.miles ? formatMiles(day.miles) : day.minutes ? `${day.minutes}m` : "";
+    const label = `${longDate(day.date)}${day.today ? ", today" : ""}${mark ? `, ${mark}` : day.future ? ", still ahead" : ""}`;
+    const tag = day.walks.length ? "button" : "div";
+    const act = day.walks.length ? ` type="button" data-act="advent-day" data-date="${day.date}"` : "";
+    return `<${tag} class="${classes.join(" ")}"${act} aria-label="${esc(label)}">
+      <span class="door-num">${day.number}</span>
+      ${mark ? `<span class="door-mi">${esc(mark)}</span>` : ""}
+    </${tag}>`;
+  }).join("");
+  const stops = info.days.filter((day) => day.walks.length).map((day) => {
+    const rows = day.walks.map((walk) => {
+      const meta = adventMeta(walk);
+      return `<li><strong>${esc(walk.person)}</strong> · ${esc(walk.activity)}${meta ? `<span>${esc(meta)}</span>` : ""}</li>`;
+    }).join("");
+    const aside = day.miles ? `${formatMiles(day.miles)} mi` : day.minutes ? `${day.minutes} min` : "";
+    return `<article class="advent-stop" id="advent-${day.date}">
+      <header><h3>${esc(shortDate(day.date))}</h3>${aside ? `<strong>${esc(aside)}</strong>` : ""}</header>
+      <ul>${rows}</ul>
+    </article>`;
+  }).join("");
+  const page = `${header()}
+    ${banners()}
+    <section class="advent">
+      <p class="advent-kicker">December ${info.year}</p>
+      <h1>Advent Adventure</h1>
+      <p class="advent-verse">And Joseph also went up from Galilee, out of the city of Nazareth, into Judaea, unto the city of David, which is called Bethlehem. <cite>Luke 2:4</cite></p>
+      <div class="night${info.reached ? " arrived" : ""}">
+        <div class="sky" aria-hidden="true">${stars}</div>
+        <p class="night-place">Nazareth to Bethlehem</p>
+        <p class="night-miles"><strong>${formatMiles(info.miles) || "0"}</strong><span>of ${info.goal_miles} miles</span></p>
+        <p class="night-left">${esc(status)}</p>
+        ${tally}
+        <div class="pilgrim" role="img" aria-label="${formatMiles(info.miles) || "0"} of ${info.goal_miles} miles toward Bethlehem">
+          <div class="pilgrim-road">
+            <i class="pilgrim-fill" style="width:${here}%"></i>
+            <i class="pilgrim-here" style="left:clamp(7px, ${here}%, calc(100% - 18px))"></i>
+            ${starSvg("pilgrim-star")}
+          </div>
+          <div class="pilgrim-places"><span>Nazareth</span><span>Bethlehem</span></div>
+        </div>
+      </div>
+      <div class="companions">${people}</div>
+      <h2 class="doors-title">The twenty-four days</h2>
+      <div class="doors">${doors}</div>
+      <h2 class="doors-title">Along the way</h2>
+      ${stops || `<p class="advent-empty">No movement on these days yet.</p>`}
+      <p class="advent-note">The road moves by the miles on Rob’s and Jenny’s movement. A session without a distance is still listed.</p>
+    </section>`;
+  document.title = "Advent Adventure · Daily";
+  return page;
+}
+
 function renderShareSheet() {
   const format = "yyyy-MM-dd'T'HH:mm";
   const address = state.shareUrl
@@ -953,13 +1073,14 @@ function paint() {
   const app = document.getElementById("app");
   const nav = document.getElementById("nav");
   document.body.classList.toggle("busy", state.busy);
+  document.body.classList.toggle("advent", state.tab === "advent" && !isAdmin());
   if (isAdmin()) {
     nav.hidden = true;
     app.innerHTML = renderAdmin();
     paintOverlay();
     return;
   }
-  if (!state.personId) {
+  if (!state.personId && state.tab !== "advent") {
     nav.hidden = true;
     document.title = "Daily";
     app.innerHTML = banners() + renderWelcome();
@@ -973,7 +1094,7 @@ function paint() {
     if (on) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
-  const screens = { today: renderToday, calendar: renderCalendar, progress: renderProgress };
+  const screens = { today: renderToday, calendar: renderCalendar, progress: renderProgress, advent: renderAdvent };
   const draw = screens[state.tab] || renderToday;
   app.innerHTML = draw();
   if (state.scrollPending) {
@@ -1224,7 +1345,16 @@ document.addEventListener("click", (event) => {
   }
   const tab = event.target.closest("#nav [data-tab]");
   if (tab) {
-    go(null, tab.dataset.tab);
+    const next = tab.dataset.tab;
+    if (!state.personId && next !== "advent") {
+      state.tab = "calendar";
+      if (adventPath()) history.pushState({ tab: "calendar" }, "", "/");
+      refresh();
+      return;
+    }
+    if (next === "advent" && !adventPath()) history.pushState({ tab: next }, "", "/advent");
+    else if (next !== "advent" && adventPath()) history.pushState({ tab: next }, "", "/");
+    go(null, next);
     return;
   }
   const button = event.target.closest("[data-act]");
@@ -1317,7 +1447,23 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (act === "go-today") {
-    go(todayISO(), state.tab === "progress" ? "today" : state.tab);
+    const next = state.tab === "progress" || state.tab === "advent" ? "today" : state.tab;
+    if (state.tab === "advent" && adventPath()) history.pushState({ tab: next }, "", "/");
+    go(todayISO(), next);
+    return;
+  }
+  if (act === "open-advent") {
+    history.pushState({ tab: "advent" }, "", "/advent");
+    go(state.date || todayISO(), "advent");
+    return;
+  }
+  if (act === "advent-day") {
+    const stop = document.getElementById(`advent-${button.dataset.date}`);
+    const scroller = document.getElementById("app");
+    if (stop && scroller) {
+      const top = stop.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 8;
+      scroller.scrollTo({ top, behavior: "smooth" });
+    }
     return;
   }
   if (act === "log-day") {
@@ -1454,7 +1600,12 @@ document.addEventListener("input", (event) => {
   if (button) button.disabled = event.target.value.trim() !== "REPLACE";
 });
 
+function adventPath() {
+  return location.pathname === "/advent" || location.pathname === "/advent/";
+}
+
 state.date = todayISO();
+if (adventPath()) state.tab = "advent";
 const askedDate = new URLSearchParams(location.search).get("date");
 if (parseISODate(askedDate)) state.date = askedDate;
 const savedPerson = Number(localStorage.getItem("healthPersonId") || "");
@@ -1463,4 +1614,7 @@ if (savedPerson) {
   document.cookie = `daily_person=${savedPerson}; Path=/; Max-Age=31536000; SameSite=Lax`;
 }
 document.getElementById("app").innerHTML = `<p class="muted">Loading…</p>`;
+window.addEventListener("popstate", () => {
+  go(null, adventPath() ? "advent" : "calendar");
+});
 refresh();

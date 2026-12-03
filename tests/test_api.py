@@ -49,6 +49,8 @@ def test_health_and_home_page(client):
     assert page.text.index('data-tab="calendar"') < page.text.index('data-tab="today"')
     assert 'data-tab="today"' in page.text
     assert 'data-tab="progress"' in page.text
+    assert page.text.index('data-tab="progress"') < page.text.index('data-tab="advent"')
+    assert client.get("/advent").status_code == 200
     script = client.get("/static/js/app.js")
     assert script.status_code == 200
     assert 'tab: "calendar"' in script.text
@@ -724,3 +726,109 @@ def test_existing_people_gain_a_share_link_column(client):
     link = client.get(f"/api/people/{person['id']}/share")
     assert link.status_code == 200, link.text
     assert link.json()["token"]
+
+
+def _movement(person_id, on, **kwargs):
+    from datetime import date
+
+    from sqlalchemy import select
+
+    from app.database import SessionLocal
+    from app.models import DayLog, Workout
+
+    db = SessionLocal()
+    try:
+        logged = date.fromisoformat(on)
+        day = db.scalar(select(DayLog).where(DayLog.person_id == person_id, DayLog.logged_on == logged))
+        if day is None:
+            day = DayLog(person_id=person_id, logged_on=logged, feeling="", notes="")
+            db.add(day)
+            db.flush()
+        db.add(
+            Workout(
+                day_id=day.id,
+                kind=kwargs.get("kind", "cardio"),
+                minutes=kwargs.get("minutes", 35),
+                notes="",
+                activity=kwargs.get("activity", "Outdoor Walk"),
+                calories=kwargs.get("calories"),
+                distance_mi=kwargs.get("miles"),
+                pace=kwargs.get("pace"),
+                taken_at=kwargs.get("taken_at"),
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_advent_adventure_uses_rob_and_jenny_through_december_24(client):
+    rob = _person(client, "Rob")
+    jenny = _person(client, "jenny")
+    other = _person(client, "Alex")
+    _movement(rob["id"], "2026-11-30", miles=8, taken_at="08:00")
+    _movement(rob["id"], "2026-12-01", miles=1.9, minutes=35, calories=131, pace="18:41/mi", taken_at="07:53")
+    _movement(jenny["id"], "2026-12-01", miles=2.5, minutes=40, taken_at="18:10")
+    _movement(rob["id"], "2026-12-02", kind="weights", activity="Strength Training", minutes=30, miles=None)
+    _movement(other["id"], "2026-12-02", miles=10)
+    _movement(rob["id"], "2026-12-03", miles=3, minutes=50, taken_at="06:40")
+    _movement(jenny["id"], "2026-12-25", miles=4)
+
+    journey = client.get("/api/advent", params={"today": "2026-12-03"})
+    assert journey.status_code == 200, journey.text
+    body = journey.json()
+    assert body["year"] == 2026
+    assert body["start"] == "2026-12-01"
+    assert body["end"] == "2026-12-24"
+    assert body["goal_miles"] == 90
+    assert body["reached"] is False
+    assert body["miles"] == 7.4
+    assert body["miles_left"] == 82.6
+    assert body["minutes"] == 155
+    assert body["walks"] == 4
+    assert body["days_on_road"] == 2
+    assert [person["name"] for person in body["people"]] == ["Rob", "jenny"]
+    assert body["people"][0]["miles"] == 4.9
+    assert body["people"][1]["miles"] == 2.5
+    assert len(body["days"]) == 24
+    first = body["days"][0]
+    assert first["date"] == "2026-12-01"
+    assert first["miles"] == 4.4
+    assert [walk["person"] for walk in first["walks"]] == ["Rob", "jenny"]
+    assert first["walks"][0]["pace"] == "18:41/mi"
+    quiet = body["days"][1]
+    assert quiet["date"] == "2026-12-02"
+    assert quiet["miles"] == 0
+    assert quiet["minutes"] == 30
+    assert quiet["walks"][0]["activity"] == "Strength Training"
+    assert body["days"][2]["today"] is True
+    assert body["days"][3]["future"] is True
+    assert body["days"][-1]["date"] == "2026-12-24"
+
+    _movement(rob["id"], "2026-12-04", miles=86, minutes=100)
+    arrived = client.get("/api/advent", params={"today": "2026-12-03"})
+    assert arrived.json()["miles"] == 93.4
+    assert arrived.json()["miles_left"] == 0
+    assert arrived.json()["reached"] is True
+    assert arrived.json()["days"][3]["future"] is True
+
+    removed = client.delete(f"/api/people/{jenny['id']}")
+    assert removed.status_code == 204, removed.text
+    alone = client.get("/api/advent", params={"today": "2026-12-03"})
+    assert alone.json()["people"][1] == {"name": "Jenny", "found": False, "miles": 0, "minutes": 0, "walks": 0}
+    assert alone.json()["miles"] == 90.9
+
+    missing = client.get("/api/advent", params={"today": "2026-12-03", "year": 2025})
+    assert missing.json()["miles"] == 0
+    assert missing.json()["people"][0]["found"] is True
+    assert missing.json()["people"][1]["found"] is False
+    january = client.get("/api/advent", params={"today": "2027-01-05"})
+    assert january.json()["year"] == 2026
+    assert january.json()["days"][0]["future"] is False
+    bad_year = client.get("/api/advent", params={"year": 1999})
+    assert bad_year.status_code == 422
+
+    script = client.get("/static/js/app.js")
+    assert "Advent Adventure" in script.text
+    assert "Nazareth" in script.text
+    assert "Bethlehem" in script.text
