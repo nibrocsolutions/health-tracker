@@ -42,7 +42,7 @@ docker compose down
 - Write down hours of sleep for the day. Half hours are fine, such as 7.5
 - Open on the calendar. Move between months and tap any day. A dot takes the color of that day's feeling. The day opens under the month, and Log this day edits it
 - Look at this week on Progress: meals, minutes, glasses of water, hours of sleep, a weight trend, and recent blood pressure
-- Open Advent Adventure for December 1 through December 24. Rob and Jenny's movement is one walk from Nazareth toward Bethlehem, about 90 miles. The miles on each movement move the road. A session with no distance is still listed
+- Open Advent Adventure for December 1 through December 24. Mary and Joseph's road from Nazareth to Bethlehem is about 90 miles. The road uses the farther of Rob's miles and Jenny's miles, counted once. A session with no distance is still listed
 - Rename or remove a person. Removing someone removes their days
 
 The day is the date on the phone, not a clock on the Pi. Meals, workouts, and readings are stored in SQLite on the Pi, one database for everyone who uses that Pi. `docker compose down` keeps the data. `docker compose down -v` erases it.

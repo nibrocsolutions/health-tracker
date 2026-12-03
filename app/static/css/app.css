@@ -552,11 +552,20 @@ body.advent h1, body.advent h2 { color: #f7f1e4; }
   text-transform: uppercase;
 }
 .night-miles { position: relative; margin: 6px 0 0; }
+.night-head {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px;
+  gap: 8px;
+  align-items: end;
+}
+.nativity { width: 112px; }
+.nativity-art { display: block; width: 100%; height: auto; }
 .night-miles strong {
   display: block;
   color: #fffaf0;
   font-family: Georgia, "Palatino Linotype", Palatino, serif;
-  font-size: 58px;
+  font-size: 52px;
   font-weight: 650;
   letter-spacing: -0.04em;
   line-height: 0.95;
@@ -625,7 +634,9 @@ body.advent h1, body.advent h2 { color: #f7f1e4; }
   border-radius: 18px;
   background: rgba(255, 248, 232, 0.05);
 }
+.companion.leads { border-color: rgba(243, 226, 166, 0.7); }
 .companion h2 { font-size: 16px; }
+.leads-note { margin: 2px 0 0; color: #f3e2a6; font-size: 12px; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; }
 .companion b {
   display: block;
   margin-top: 4px;
@@ -679,9 +690,9 @@ button.door { font: inherit; }
   background: #f7f1e4;
   color: #241c16;
 }
-.advent-stop header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.advent-stop header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .advent-stop h3 { margin: 0; font-size: 17px; color: #241c16; }
-.advent-stop header strong { color: #8c5a12; }
+.advent-stop header strong { color: #8c5a12; font-size: 14px; text-align: right; }
 .advent-stop ul { list-style: none; margin: 8px 0 0; padding: 0; }
 .advent-stop li { margin-top: 6px; }
 .advent-stop li span { display: block; color: #5c5346; font-size: 14px; }
