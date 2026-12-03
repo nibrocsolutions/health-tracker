@@ -42,6 +42,7 @@ docker compose down
 - Write down hours of sleep for the day. Half hours are fine, such as 7.5
 - Open on the calendar. Move between months and tap any day. A dot takes the color of that day's feeling. The day opens under the month, and Log this day edits it
 - Look at this week on Progress: meals, minutes, glasses of water, hours of sleep, a weight trend, and recent blood pressure
+- Open Advent Adventure for December 1 through December 24. Rob and Jenny's movement is one walk from Nazareth toward Bethlehem, about 90 miles. The miles on each movement move the road. A session with no distance is still listed
 - Rename or remove a person. Removing someone removes their days
 
 The day is the date on the phone, not a clock on the Pi. Meals, workouts, and readings are stored in SQLite on the Pi, one database for everyone who uses that Pi. `docker compose down` keeps the data. `docker compose down -v` erases it.
@@ -81,6 +82,8 @@ pytest
 | POST | `/api/days/{person_id}/{date}/workouts` | Add a cardio or weights session |
 | DELETE | `/api/workouts/{id}` | Remove a session |
 | GET | `/api/progress?person_id=&today=` | This week, including glasses of water and hours of sleep, recent weight, recent blood pressure |
+| GET | `/api/advent?today=&year=` | Rob and Jenny's movement from December 1 through December 24, toward 90 miles |
+| GET | `/advent` | Advent Adventure page |
 | GET | `/api/admin/summary` | Counts for the admin page |
 | GET | `/api/admin/export` | Full backup as JSON |
 | POST | `/api/admin/import` | Replace the database from that backup |

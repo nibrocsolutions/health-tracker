@@ -94,6 +94,8 @@ def service_worker() -> Response:
 
 
 @app.get("/")
+@app.get("/advent")
+@app.get("/advent/")
 def index() -> HTMLResponse:
     return HTMLResponse(index_html(), headers={"Cache-Control": "no-cache"})
 
