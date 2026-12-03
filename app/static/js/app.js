@@ -929,7 +929,7 @@ function renderAdvent() {
     <section class="advent">
       <p class="advent-kicker">December ${info.year}</p>
       <h1>Advent Adventure</h1>
-      <p class="advent-verse">And Joseph also went up from Galilee, out of the city of Nazareth, into Judaea, unto the city of David, which is called Bethlehem, to be taxed with Mary his espoused wife, being great with child. <cite>Luke 2:4–5</cite></p>
+      <p class="advent-verse">And Joseph also went up from Galilee, out of the city of Nazareth into Judea, to the city of David, which is called Bethlehem: because he was of the house and family of David, to be enrolled with Mary his espoused wife, who was with child. <cite>Luke 2:4–5</cite></p>
       <div class="night${info.reached ? " arrived" : ""}">
         <div class="sky" aria-hidden="true">${stars}</div>
         <div class="night-head">

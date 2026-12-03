@@ -833,5 +833,6 @@ def test_advent_adventure_uses_rob_and_jenny_through_december_24(client):
     assert "Advent Adventure" in script.text
     assert "Nazareth" in script.text
     assert "Bethlehem" in script.text
-    assert "Mary" in script.text
+    assert "enrolled with Mary his espoused wife, who was with child" in script.text
+    assert "to be taxed" not in script.text
     assert "not added together" in script.text
