@@ -56,7 +56,6 @@ def advent_summary(db: Session, today: date, year: int | None = None) -> dict:
     by_day = {(day.person_id, day.logged_on): day for day in rows}
 
     days = []
-    total_miles = 0.0
     total_minutes = 0
     total_walks = 0
     days_on_road = 0
@@ -78,11 +77,10 @@ def advent_summary(db: Session, today: date, year: int | None = None) -> dict:
                 if walk["miles"]:
                     item["miles"] += walk["miles"]
         walks.sort(key=lambda walk: (walk["taken_at"] or "99:99", walk["person"]))
-        day_miles = _num(sum(walk["miles"] or 0 for walk in walks))
+        day_miles = _one_total(_miles_by_person(walks).values())
         day_minutes = sum(walk["minutes"] or 0 for walk in walks)
         if day_miles:
             days_on_road += 1
-        total_miles += day_miles
         total_minutes += day_minutes
         total_walks += len(walks)
         days.append(
@@ -97,10 +95,11 @@ def advent_summary(db: Session, today: date, year: int | None = None) -> dict:
             }
         )
 
-    miles = _num(total_miles)
     for item in companions:
         item["miles"] = _num(item["miles"])
         item.pop("person", None)
+    miles = _one_total(item["miles"] for item in companions)
+    leaders = [item["name"] for item in companions if item["found"] and item["miles"] == miles and miles > 0]
     left = _num(max(0, GOAL_MILES - miles))
     return {
         "year": chosen_year,
@@ -110,6 +109,7 @@ def advent_summary(db: Session, today: date, year: int | None = None) -> dict:
         "today": today.isoformat(),
         "reached": miles >= GOAL_MILES,
         "miles": miles,
+        "leaders": leaders,
         "miles_left": left,
         "minutes": total_minutes,
         "walks": total_walks,
@@ -117,6 +117,22 @@ def advent_summary(db: Session, today: date, year: int | None = None) -> dict:
         "people": companions,
         "days": days,
     }
+
+
+def _miles_by_person(walks: list[dict]) -> dict[str, float]:
+    totals: dict[str, float] = {}
+    for walk in walks:
+        if not walk["miles"]:
+            continue
+        totals[walk["person"]] = totals.get(walk["person"], 0) + walk["miles"]
+    return {name: _num(miles) for name, miles in totals.items()}
+
+
+def _one_total(values) -> float:
+    numbers = [float(value) for value in values if value]
+    if not numbers:
+        return 0
+    return _num(max(numbers))
 
 
 def _walk(person_name: str, workout: Workout) -> dict:

@@ -782,8 +782,9 @@ def test_advent_adventure_uses_rob_and_jenny_through_december_24(client):
     assert body["end"] == "2026-12-24"
     assert body["goal_miles"] == 90
     assert body["reached"] is False
-    assert body["miles"] == 7.4
-    assert body["miles_left"] == 82.6
+    assert body["miles"] == 4.9
+    assert body["miles_left"] == 85.1
+    assert body["leaders"] == ["Rob"]
     assert body["minutes"] == 155
     assert body["walks"] == 4
     assert body["days_on_road"] == 2
@@ -793,7 +794,7 @@ def test_advent_adventure_uses_rob_and_jenny_through_december_24(client):
     assert len(body["days"]) == 24
     first = body["days"][0]
     assert first["date"] == "2026-12-01"
-    assert first["miles"] == 4.4
+    assert first["miles"] == 2.5
     assert [walk["person"] for walk in first["walks"]] == ["Rob", "jenny"]
     assert first["walks"][0]["pace"] == "18:41/mi"
     quiet = body["days"][1]
@@ -807,7 +808,7 @@ def test_advent_adventure_uses_rob_and_jenny_through_december_24(client):
 
     _movement(rob["id"], "2026-12-04", miles=86, minutes=100)
     arrived = client.get("/api/advent", params={"today": "2026-12-03"})
-    assert arrived.json()["miles"] == 93.4
+    assert arrived.json()["miles"] == 90.9
     assert arrived.json()["miles_left"] == 0
     assert arrived.json()["reached"] is True
     assert arrived.json()["days"][3]["future"] is True
@@ -832,3 +833,5 @@ def test_advent_adventure_uses_rob_and_jenny_through_december_24(client):
     assert "Advent Adventure" in script.text
     assert "Nazareth" in script.text
     assert "Bethlehem" in script.text
+    assert "Mary" in script.text
+    assert "not added together" in script.text

@@ -828,6 +828,38 @@ function adventMeta(walk) {
   return parts.join(" · ");
 }
 
+function nativitySvg() {
+  return `<svg class="nativity-art" viewBox="0 0 140 158" aria-hidden="true">
+    <path fill="#f8e7a8" d="M70 1.5 74.6 13.2 87 14.2 77.4 22.2 80.4 34.4 70 27.6 59.6 34.4 62.6 22.2 53 14.2 65.4 13.2Z"/>
+    <path fill="rgba(248,231,168,0.16)" d="M70 16 112 64 28 64Z"/>
+    <path fill="none" stroke="#e4c56a" stroke-width="2.4" stroke-linejoin="round" d="M16 66 70 30 124 66"/>
+    <path fill="none" stroke="#c4a15a" stroke-width="2" d="M30 66v54M110 66v54M30 120h80"/>
+    <ellipse cx="70" cy="112" rx="24" ry="8" fill="rgba(243,210,140,0.28)"/>
+    <path fill="#6a4324" d="M46 104h48l7 16H39Z"/>
+    <path fill="#f7f1e4" d="M56 98h28a9 9 0 0 1 0 18H56a9 9 0 0 1 0-18Z"/>
+    <circle cx="70" cy="102" r="9" fill="none" stroke="#f3e2a6" stroke-width="1.2"/>
+    <circle cx="38" cy="96" r="12" fill="none" stroke="#f3e2a6" stroke-width="1.2"/>
+    <path fill="#1d4e89" d="M24 108c-1 16 4 24 14 24s16-8 15-24c-6 4-18 4-29 0Z"/>
+    <circle cx="38" cy="100" r="6.5" fill="#f3d7b5"/>
+    <path fill="#163e70" d="M31 94c1-9 13-9 14 0 0 3-1 5-2 6H33c-1-1-2-3-2-6Z"/>
+    <circle cx="104" cy="78" r="12" fill="none" stroke="#f3e2a6" stroke-width="1.2"/>
+    <path fill="#8a5a32" d="M90 86c-1 22 3 34 14 34s15-12 14-34c-7 5-21 5-28 0Z"/>
+    <circle cx="104" cy="80" r="6.5" fill="#f3d7b5"/>
+    <path stroke="#e4c56a" stroke-width="2" stroke-linecap="round" d="M116 70v52"/>
+  </svg>`;
+}
+
+function roadStatus(info) {
+  const miles = formatMiles(info.miles) || "0";
+  const leaders = info.leaders || [];
+  if (info.reached) return "Rob and Jenny have walked Mary and Joseph's road to Bethlehem.";
+  if (!info.miles) return "Each walk from December 1 through December 24 carries Mary and Joseph toward Bethlehem.";
+  const left = `${formatMiles(info.miles_left)} miles still lie between them and Bethlehem.`;
+  if (leaders.length > 1) return `${left} ${leaders.join(" and ")} each have ${miles} miles, so the road counts that once.`;
+  if (leaders.length === 1) return `${left} The road uses ${leaders[0]}'s miles. Rob and Jenny are not added together.`;
+  return left;
+}
+
 function renderAdvent() {
   const info = state.advent;
   if (!info) {
@@ -838,11 +870,8 @@ function renderAdvent() {
   const stars = ADVENT_STARS.map(([x, y, size]) => (
     `<i style="left:${x}%;top:${y}%;width:${size}px;height:${size}px"></i>`
   )).join("");
-  const status = info.reached
-    ? "They have walked the road to Bethlehem."
-    : info.miles
-      ? `${formatMiles(info.miles_left)} miles still lie between them and Bethlehem.`
-      : "Each walk from December 1 through December 24 moves them toward Bethlehem.";
+  const status = roadStatus(info);
+  const leaders = new Set(info.leaders || []);
   const tally = info.minutes || info.days_on_road
     ? `<p class="night-tally">${info.minutes} minutes · ${info.days_on_road} day${info.days_on_road === 1 ? "" : "s"} on the road</p>`
     : "";
@@ -853,8 +882,10 @@ function renderAdvent() {
     const detail = person.walks
       ? `${person.walks} session${person.walks === 1 ? "" : "s"} · ${person.minutes} min`
       : "No movement in these days yet.";
-    return `<article class="companion">
+    const leads = leaders.has(person.name);
+    return `<article class="companion${leads ? " leads" : ""}">
       <h2>${esc(person.name)}</h2>
+      ${leads ? `<p class="leads-note">On the road</p>` : ""}
       <b>${formatMiles(person.miles) || "0"}</b>
       <span>miles</span>
       <p>${esc(detail)}</p>
@@ -880,7 +911,14 @@ function renderAdvent() {
       const meta = adventMeta(walk);
       return `<li><strong>${esc(walk.person)}</strong> · ${esc(walk.activity)}${meta ? `<span>${esc(meta)}</span>` : ""}</li>`;
     }).join("");
-    const aside = day.miles ? `${formatMiles(day.miles)} mi` : day.minutes ? `${day.minutes} min` : "";
+    const byPerson = new Map();
+    day.walks.forEach((walk) => {
+      if (!walk.miles) return;
+      byPerson.set(walk.person, (byPerson.get(walk.person) || 0) + Number(walk.miles));
+    });
+    const aside = byPerson.size
+      ? [...byPerson].map(([name, miles]) => `${name} ${formatMiles(miles)}`).join(" · ")
+      : day.minutes ? `${day.minutes} min` : "";
     return `<article class="advent-stop" id="advent-${day.date}">
       <header><h3>${esc(shortDate(day.date))}</h3>${aside ? `<strong>${esc(aside)}</strong>` : ""}</header>
       <ul>${rows}</ul>
@@ -891,13 +929,18 @@ function renderAdvent() {
     <section class="advent">
       <p class="advent-kicker">December ${info.year}</p>
       <h1>Advent Adventure</h1>
-      <p class="advent-verse">And Joseph also went up from Galilee, out of the city of Nazareth, into Judaea, unto the city of David, which is called Bethlehem. <cite>Luke 2:4</cite></p>
+      <p class="advent-verse">And Joseph also went up from Galilee, out of the city of Nazareth, into Judaea, unto the city of David, which is called Bethlehem, to be taxed with Mary his espoused wife, being great with child. <cite>Luke 2:4–5</cite></p>
       <div class="night${info.reached ? " arrived" : ""}">
         <div class="sky" aria-hidden="true">${stars}</div>
-        <p class="night-place">Nazareth to Bethlehem</p>
-        <p class="night-miles"><strong>${formatMiles(info.miles) || "0"}</strong><span>of ${info.goal_miles} miles</span></p>
+        <div class="night-head">
+          <div>
+            <p class="night-place">Nazareth to Bethlehem</p>
+            <p class="night-miles"><strong>${formatMiles(info.miles) || "0"}</strong><span>of ${info.goal_miles} miles</span></p>
+            ${tally}
+          </div>
+          <div class="nativity" role="img" aria-label="Mary and Joseph with the child in the stable at Bethlehem">${nativitySvg()}</div>
+        </div>
         <p class="night-left">${esc(status)}</p>
-        ${tally}
         <div class="pilgrim" role="img" aria-label="${formatMiles(info.miles) || "0"} of ${info.goal_miles} miles toward Bethlehem">
           <div class="pilgrim-road">
             <i class="pilgrim-fill" style="width:${here}%"></i>
@@ -912,7 +955,7 @@ function renderAdvent() {
       <div class="doors">${doors}</div>
       <h2 class="doors-title">Along the way</h2>
       ${stops || `<p class="advent-empty">No movement on these days yet.</p>`}
-      <p class="advent-note">The road moves by the miles on Rob’s and Jenny’s movement. A session without a distance is still listed.</p>
+      <p class="advent-note">The road uses the farther of Rob’s miles and Jenny’s miles, counted once. A session without a distance is still listed.</p>
     </section>`;
   document.title = "Advent Adventure · Daily";
   return page;
