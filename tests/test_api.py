@@ -61,7 +61,8 @@ def test_health_and_home_page(client):
     assert "Continue Shortcut in App" in script.text
     assert "Who gets this workout" in script.text
     assert "handoff" in script.text
-    assert "Current Date" in script.text
+    assert "If Format Date is already in the shortcut, delete it." in script.text
+    assert "Conversion Error" in script.text
     assert "has not been saved to Photos" in script.text
     assert "405" in script.text
     manifest = client.get("/manifest.webmanifest")
