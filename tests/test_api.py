@@ -836,3 +836,107 @@ def test_advent_adventure_uses_rob_and_jenny_through_december_24(client):
     assert "enrolled with Mary his espoused wife, who was with child" in script.text
     assert "to be taxed" not in script.text
     assert "not added together" in script.text
+
+
+def test_shared_journey_is_separate_from_the_health_log(client):
+    assert client.get("/journey").status_code == 200
+    assert client.get("/journey/").status_code == 200
+    assert 'class="journey"' in client.get("/journey").text or "journey" in client.get("/journey").text
+    rob = _person(client, "Rob")
+    _movement(rob["id"], "2026-12-01", miles=1.9, minutes=35)
+
+    started = client.post("/api/journeys", params={"today": "2026-12-14"}, json={"name": " Sam "})
+    assert started.status_code == 201, started.text
+    body = started.json()
+    token = body["token"]
+    assert body["name"] == "Sam"
+    assert body["year"] == 2026
+    assert body["miles"] == 0
+    assert body["url"] == f"https://health.nibrocsolutions.com/journey/{token}"
+    assert client.get(f"/journey/{token}").status_code == 200
+    assert "Sam" not in [person["name"] for person in client.get("/api/people").json()]
+
+    saved = client.put(
+        f"/api/journeys/{token}/2026-12-01",
+        params={"today": "2026-12-14"},
+        json={"miles": 3.5, "minutes": 40},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["miles"] == 3.5
+    assert saved.json()["miles_left"] == 86.5
+    assert saved.json()["days"][0]["walks"][0]["activity"] == "Walk"
+    assert saved.json()["days"][13]["today"] is True
+    assert saved.json()["days"][14]["future"] is True
+
+    added = client.put(
+        f"/api/journeys/{token}/2026-12-02",
+        params={"today": "2026-12-14"},
+        json={"miles": 2, "minutes": 30},
+    )
+    assert added.json()["miles"] == 5.5
+    quiet = client.put(
+        f"/api/journeys/{token}/2026-12-03",
+        params={"today": "2026-12-14"},
+        json={"minutes": 20},
+    )
+    assert quiet.json()["miles"] == 5.5
+    assert quiet.json()["days"][2]["miles"] == 0
+    assert quiet.json()["days"][2]["minutes"] == 20
+    cleared = client.put(
+        f"/api/journeys/{token}/2026-12-02",
+        params={"today": "2026-12-14"},
+        json={"miles": None, "minutes": None},
+    )
+    assert cleared.json()["miles"] == 3.5
+    assert cleared.json()["days"][1]["walks"] == []
+
+    assert client.put(f"/api/journeys/{token}/2026-12-25", json={"miles": 1}).status_code == 422
+    assert client.put(f"/api/journeys/{token}/2026-12-04", json={"miles": 150}).status_code == 422
+    assert client.get("/api/journeys/not-a-real-journey").status_code == 404
+    assert client.post("/api/journeys", json={"name": " "}).status_code == 422
+
+    advent = client.get("/api/advent", params={"today": "2026-12-14"})
+    assert advent.json()["miles"] == 1.9
+
+    arrived = client.put(
+        f"/api/journeys/{token}/2026-12-04",
+        params={"today": "2026-12-14"},
+        json={"miles": 90},
+    )
+    assert arrived.json()["miles"] == 93.5
+    assert arrived.json()["reached"] is True
+
+    other = client.post("/api/journeys", params={"today": "2027-01-02"}, json={"name": "Pat"})
+    assert other.status_code == 201, other.text
+    assert other.json()["year"] == 2026
+    assert other.json()["miles"] == 0
+
+    exported = client.get("/api/admin/export").json()
+    assert exported["journeys"][0]["name"] == "Sam"
+    assert exported["journeys"][0]["days"][0]["miles"] == 3.5
+    older = {
+        "format": "health-backup",
+        "version": 1,
+        "people": [],
+        "days": [],
+        "meals": [],
+        "workouts": [],
+    }
+    kept = client.post("/api/admin/import", json=older)
+    assert kept.status_code == 200, kept.text
+    assert client.get(f"/api/journeys/{token}").json()["miles"] == 93.5
+
+    restored = client.post("/api/admin/import", json=exported)
+    assert restored.status_code == 200, restored.text
+    assert client.get(f"/api/journeys/{token}").json()["miles"] == 93.5
+    assert client.get("/api/people").json()[0]["name"] == "Rob"
+
+    empty = dict(older)
+    empty["journeys"] = []
+    wiped = client.post("/api/admin/import", json=empty)
+    assert wiped.status_code == 200, wiped.text
+    assert client.get(f"/api/journeys/{token}").status_code == 404
+
+    script = client.get("/static/js/app.js")
+    assert "Start your own journey" in script.text
+    assert "Tap a day to add miles and minutes." in script.text

@@ -78,6 +78,35 @@ class Meal(Base):
     day: Mapped[DayLog] = relationship(back_populates="meals")
 
 
+class AdventJourney(Base):
+    """A walk toward Bethlehem that is not part of anyone's health log."""
+
+    __tablename__ = "advent_journeys"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(43), unique=True)
+    name: Mapped[str] = mapped_column(String(40))
+    year: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    days: Mapped[list["AdventDay"]] = relationship(
+        back_populates="journey", cascade="all, delete-orphan", order_by="AdventDay.logged_on"
+    )
+
+
+class AdventDay(Base):
+    __tablename__ = "advent_days"
+    __table_args__ = (UniqueConstraint("journey_id", "logged_on"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    journey_id: Mapped[int] = mapped_column(ForeignKey("advent_journeys.id", ondelete="CASCADE"))
+    logged_on: Mapped[date] = mapped_column(Date)
+    miles: Mapped[float | None] = mapped_column(Float, nullable=True)
+    minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    journey: Mapped[AdventJourney] = relationship(back_populates="days")
+
+
 class Workout(Base):
     __tablename__ = "workouts"
 

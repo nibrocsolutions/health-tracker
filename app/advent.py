@@ -1,11 +1,13 @@
 """The December walk from Nazareth to Bethlehem, shared by Rob and Jenny."""
 
+import re
+import secrets
 from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import DayLog, Person, Workout
+from app.models import AdventDay, AdventJourney, DayLog, Person, Workout
 
 COMPANIONS = ("Rob", "Jenny")
 GOAL_MILES = 90
@@ -151,3 +153,143 @@ def _walk(person_name: str, workout: Workout) -> dict:
 
 def _num(value: float) -> float:
     return round(float(value) + 1e-9, 2)
+
+
+class JourneyNotFound(LookupError):
+    """No guest journey uses this address."""
+
+
+class JourneyError(ValueError):
+    """The guest journey could not take that day."""
+
+
+_TOKEN = re.compile(r"[A-Za-z0-9_-]{16,64}")
+
+
+def create_guest_journey(db: Session, name: str, today: date) -> dict:
+    token = _new_token(db)
+    db.add(AdventJourney(token=token, name=name, year=advent_year(today)))
+    db.commit()
+    return guest_summary(db, token, today)
+
+
+def guest_summary(db: Session, token: str, today: date) -> dict:
+    journey = _require_journey(db, token)
+    start, end = _span(journey.year)
+    by_day = {day.logged_on: day for day in journey.days}
+    days = []
+    total_miles = 0.0
+    total_minutes = 0
+    days_on_road = 0
+    for offset in range(ADVENT_END_DAY):
+        logged_on = start + timedelta(days=offset)
+        row = by_day.get(logged_on)
+        miles = _num(row.miles) if row is not None and row.miles else 0
+        minutes = row.minutes or 0 if row is not None else 0
+        walks = []
+        if row is not None and (miles or minutes):
+            walks.append(
+                {
+                    "person": journey.name,
+                    "activity": "Walk",
+                    "kind": "cardio",
+                    "minutes": minutes or None,
+                    "miles": miles or None,
+                    "pace": None,
+                    "calories": None,
+                    "taken_at": None,
+                }
+            )
+            total_miles += miles
+            total_minutes += minutes
+            if miles:
+                days_on_road += 1
+        days.append(
+            {
+                "date": logged_on.isoformat(),
+                "number": logged_on.day,
+                "today": logged_on == today,
+                "future": logged_on > today,
+                "miles": miles,
+                "minutes": minutes,
+                "walks": walks,
+            }
+        )
+    miles = _num(total_miles)
+    left = _num(max(0, GOAL_MILES - miles))
+    return {
+        "token": journey.token,
+        "name": journey.name,
+        "year": journey.year,
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "goal_miles": GOAL_MILES,
+        "today": today.isoformat(),
+        "reached": miles >= GOAL_MILES,
+        "miles": miles,
+        "leaders": [journey.name] if miles > 0 else [],
+        "miles_left": left,
+        "minutes": total_minutes,
+        "walks": sum(1 for day in days if day["walks"]),
+        "days_on_road": days_on_road,
+        "people": [
+            {
+                "name": journey.name,
+                "found": True,
+                "miles": miles,
+                "minutes": total_minutes,
+                "walks": sum(1 for day in days if day["walks"]),
+            }
+        ],
+        "days": days,
+    }
+
+
+def save_guest_day(
+    db: Session,
+    token: str,
+    logged_on: date,
+    miles: float | None,
+    minutes: int | None,
+    today: date,
+) -> dict:
+    journey = _require_journey(db, token)
+    start, end = _span(journey.year)
+    if not start <= logged_on <= end:
+        raise JourneyError("That day is outside this Advent.")
+    row = next((day for day in journey.days if day.logged_on == logged_on), None)
+    if miles is None and minutes is None:
+        if row is not None:
+            db.delete(row)
+    elif row is None:
+        db.add(AdventDay(journey_id=journey.id, logged_on=logged_on, miles=miles, minutes=minutes))
+    else:
+        row.miles = miles
+        row.minutes = minutes
+    db.commit()
+    return guest_summary(db, token, today)
+
+
+def _span(year: int) -> tuple[date, date]:
+    return date(year, 12, ADVENT_START_DAY), date(year, 12, ADVENT_END_DAY)
+
+
+def _require_journey(db: Session, token: str) -> AdventJourney:
+    if not _TOKEN.fullmatch(token or ""):
+        raise JourneyNotFound(token)
+    journey = db.scalar(
+        select(AdventJourney)
+        .where(AdventJourney.token == token)
+        .options(selectinload(AdventJourney.days))
+    )
+    if journey is None:
+        raise JourneyNotFound(token)
+    return journey
+
+
+def _new_token(db: Session) -> str:
+    for _ in range(5):
+        token = secrets.token_urlsafe(16)
+        if db.scalar(select(AdventJourney.id).where(AdventJourney.token == token)) is None:
+            return token
+    raise JourneyError("The journey couldn't be saved. Try again.")

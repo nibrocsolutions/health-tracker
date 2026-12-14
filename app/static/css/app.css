@@ -698,3 +698,33 @@ button.door { font: inherit; }
 .advent-stop li span { display: block; color: #5c5346; font-size: 14px; }
 .advent-empty, .advent-note { color: #cbbfa8; }
 .advent-note { margin: 14px 0 0; font-size: 14px; }
+html.journey, html.journey body { background: #0e1524; color: #f6efe2; }
+html.journey #nav { display: none; }
+.companions.solo { grid-template-columns: 1fr; }
+.doors.editable .door.ahead { opacity: 1; }
+.journey-back {
+  border: 0;
+  background: transparent;
+  color: #f3e2a6;
+  font-weight: 750;
+  min-height: 44px;
+  padding: 0;
+  text-align: left;
+}
+.own-road { margin: 0 0 16px; }
+.own-address { margin-top: 14px; color: #f6efe2; }
+body.advent .own-road,
+body.advent .own-road h2,
+body.advent .own-road p,
+body.advent .own-road label,
+body.advent .sheet,
+body.advent .sheet h2,
+body.advent .sheet p,
+body.advent .sheet label {
+  color: #241c16;
+}
+body.advent .own-road .muted,
+body.advent .sheet .muted { color: #5c675c; }
+body.advent .own-road input,
+body.advent .sheet input,
+body.advent .own-address input { color: #1c2430; background: #fff; }

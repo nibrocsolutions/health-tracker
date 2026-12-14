@@ -13,6 +13,11 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icon-192.png">
   <link rel="stylesheet" href="/static/css/app.css">
+  <script>
+    if (location.pathname === "/journey" || location.pathname.indexOf("/journey/") === 0) {
+      document.documentElement.classList.add("journey");
+    }
+  </script>
 </head>
 <body>
   <main id="app"></main>

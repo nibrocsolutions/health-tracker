@@ -22,6 +22,9 @@ const state = {
   marks: {},
   progress: null,
   advent: null,
+  journey: null,
+  guest: null,
+  guestDate: "",
   admin: null,
   sheet: null,
   confirm: null,
@@ -369,6 +372,15 @@ function readShown(selector, fallback) {
 }
 
 async function load() {
+  if (state.journey && !isAdmin()) {
+    const today = encodeURIComponent(todayISO());
+    const token = state.journey.token;
+    state.guest = null;
+    state.advent = null;
+    if (token) state.guest = await api(`/api/journeys/${token}?today=${today}`);
+    else state.advent = await api(`/api/advent?today=${today}`);
+    return;
+  }
   if (isAdmin()) {
     state.admin = await api("/api/admin/summary");
     state.people = state.admin.people.map((person) => ({ id: person.id, name: person.name }));
@@ -803,6 +815,8 @@ function renderProgress() {
     </section>`;
 }
 
+const ADVENT_VERSE = "And Joseph also went up from Galilee, out of the city of Nazareth into Judea, to the city of David, which is called Bethlehem: because he was of the house and family of David, to be enrolled with Mary his espoused wife, who was with child.";
+
 const ADVENT_STARS = [
   [7, 16, 2], [16, 8, 1.5], [28, 22, 1.5], [40, 10, 2], [54, 18, 1],
   [66, 7, 1.5], [78, 20, 2], [90, 11, 1.5], [22, 36, 1], [48, 32, 1.5], [84, 34, 1],
@@ -929,7 +943,7 @@ function renderAdvent() {
     <section class="advent">
       <p class="advent-kicker">December ${info.year}</p>
       <h1>Advent Adventure</h1>
-      <p class="advent-verse">And Joseph also went up from Galilee, out of the city of Nazareth into Judea, to the city of David, which is called Bethlehem: because he was of the house and family of David, to be enrolled with Mary his espoused wife, who was with child. <cite>Luke 2:4–5</cite></p>
+      <p class="advent-verse">${ADVENT_VERSE} <cite>Luke 2:4–5</cite></p>
       <div class="night${info.reached ? " arrived" : ""}">
         <div class="sky" aria-hidden="true">${stars}</div>
         <div class="night-head">
@@ -959,6 +973,182 @@ function renderAdvent() {
     </section>`;
   document.title = "Advent Adventure · Daily";
   return page;
+}
+
+function journeyAddress() {
+  const token = state.journey && state.journey.token;
+  if (!token) return `${location.origin}/journey`;
+  return `${location.origin}/journey/${token}`;
+}
+
+function guestRoadStatus(info) {
+  const miles = formatMiles(info.miles) || "0";
+  if (info.reached) return `${info.name} has walked Mary and Joseph's road to Bethlehem.`;
+  if (!info.miles) return "Each walk from December 1 through December 24 carries Mary and Joseph toward Bethlehem.";
+  return `${formatMiles(info.miles_left)} miles still lie between ${info.name} and Bethlehem. ${info.name} has walked ${miles} miles.`;
+}
+
+function renderJourneyPage() {
+  const own = Boolean(state.journey && state.journey.token);
+  const info = own ? state.guest : state.advent;
+  if (!info) {
+    return `${banners()}<p class="muted">The road didn't load.</p><button type="button" class="secondary" data-act="reload">Try again</button>`;
+  }
+  const pct = adventPercent(info.miles, info.goal_miles);
+  const here = pct.toFixed(2);
+  const stars = ADVENT_STARS.map(([x, y, size]) => (
+    `<i style="left:${x}%;top:${y}%;width:${size}px;height:${size}px"></i>`
+  )).join("");
+  const status = own ? guestRoadStatus(info) : roadStatus(info);
+  const leaders = new Set(info.leaders || []);
+  const tally = info.minutes || info.days_on_road
+    ? `<p class="night-tally">${info.minutes} minutes · ${info.days_on_road} day${info.days_on_road === 1 ? "" : "s"} on the road</p>`
+    : "";
+  const people = info.people.map((person) => {
+    if (!person.found) {
+      return `<article class="companion"><h2>${esc(person.name)}</h2><p>Not on this Daily yet.</p></article>`;
+    }
+    const detail = person.walks
+      ? `${person.walks} ${own ? "day" : "session"}${person.walks === 1 ? "" : "s"} · ${person.minutes} min`
+      : own ? "No miles in these days yet." : "No movement in these days yet.";
+    const leads = leaders.has(person.name);
+    return `<article class="companion${leads ? " leads" : ""}">
+      <h2>${esc(person.name)}</h2>
+      ${leads ? `<p class="leads-note">On the road</p>` : ""}
+      <b>${formatMiles(person.miles) || "0"}</b>
+      <span>miles</span>
+      <p>${esc(detail)}</p>
+    </article>`;
+  }).join("");
+  const doors = info.days.map((day) => {
+    const classes = ["door"];
+    if (day.miles) classes.push("walked");
+    else if (day.minutes) classes.push("moved");
+    if (day.today) classes.push("today");
+    if (day.future) classes.push("ahead");
+    const mark = day.miles ? formatMiles(day.miles) : day.minutes ? `${day.minutes}m` : "";
+    const label = `${longDate(day.date)}${day.today ? ", today" : ""}${mark ? `, ${mark}` : ""}`;
+    if (!own) {
+      const tag = day.walks.length ? "button" : "div";
+      const act = day.walks.length ? ` type="button" data-act="advent-day" data-date="${day.date}"` : "";
+      return `<${tag} class="${classes.join(" ")}"${act} aria-label="${esc(label)}">
+        <span class="door-num">${day.number}</span>
+        ${mark ? `<span class="door-mi">${esc(mark)}</span>` : ""}
+      </${tag}>`;
+    }
+    return `<button type="button" class="${classes.join(" ")}" data-act="guest-day" data-date="${day.date}" aria-label="${esc(label || longDate(day.date))}, add miles">
+      <span class="door-num">${day.number}</span>
+      ${mark ? `<span class="door-mi">${esc(mark)}</span>` : ""}
+    </button>`;
+  }).join("");
+  const stops = info.days.filter((day) => day.walks.length).map((day) => {
+    const rows = day.walks.map((walk) => {
+      const meta = adventMeta(walk);
+      return `<li><strong>${esc(walk.person)}</strong> · ${esc(walk.activity)}${meta ? `<span>${esc(meta)}</span>` : ""}</li>`;
+    }).join("");
+    const byPerson = new Map();
+    day.walks.forEach((walk) => {
+      if (!walk.miles) return;
+      byPerson.set(walk.person, (byPerson.get(walk.person) || 0) + Number(walk.miles));
+    });
+    const aside = byPerson.size
+      ? [...byPerson].map(([name, miles]) => own ? `${formatMiles(miles)} mi` : `${name} ${formatMiles(miles)}`).join(" · ")
+      : day.minutes ? `${day.minutes} min` : "";
+    return `<article class="advent-stop" id="advent-${day.date}">
+      <header><h3>${esc(shortDate(day.date))}</h3>${aside ? `<strong>${esc(aside)}</strong>` : ""}</header>
+      <ul>${rows}</ul>
+    </article>`;
+  }).join("");
+  const start = own ? "" : `<section class="own-road card stack">
+      <h2>Start your own journey</h2>
+      <p>Walk December 1 through December 24. Your miles count toward Bethlehem, and they stay yours alone.</p>
+      <form class="stack" data-act="start-journey">
+        <label class="field">Your name
+          <input name="name" maxlength="40" required autocomplete="name" placeholder="Alex">
+        </label>
+        <button class="primary" type="submit">Start your own journey</button>
+      </form>
+    </section>`;
+  const back = own
+    ? `<button type="button" class="journey-back" data-act="open-shared-journey">Rob and Jenny's road</button>`
+    : "";
+  const address = own ? `<label class="field own-address">Your address
+      <span class="copyline">
+        <input id="journey-url" readonly value="${esc(journeyAddress())}">
+        <button type="button" class="secondary" data-act="copy-journey">Copy</button>
+      </span>
+    </label>
+    <p class="advent-note">Anyone with this address can add miles to this road.</p>` : "";
+  const note = own
+    ? "Tap a day to add miles and minutes. The road uses your miles."
+    : "The road uses the farther of Rob’s miles and Jenny’s miles, counted once. A session without a distance is still listed.";
+  document.title = own ? `${info.name}'s Advent` : "Advent Adventure";
+  return `${banners()}
+    <section class="advent">
+      ${back}
+      <p class="advent-kicker">December ${info.year}</p>
+      <h1>${own ? `${esc(info.name)}'s road` : "Advent Adventure"}</h1>
+      <p class="advent-verse">${ADVENT_VERSE} <cite>Luke 2:4–5</cite></p>
+      ${start}
+      <div class="night${info.reached ? " arrived" : ""}">
+        <div class="sky" aria-hidden="true">${stars}</div>
+        <div class="night-head">
+          <div>
+            <p class="night-place">Nazareth to Bethlehem</p>
+            <p class="night-miles"><strong>${formatMiles(info.miles) || "0"}</strong><span>of ${info.goal_miles} miles</span></p>
+            ${tally}
+          </div>
+          <div class="nativity" role="img" aria-label="Mary and Joseph with the child in the stable at Bethlehem">${nativitySvg()}</div>
+        </div>
+        <p class="night-left">${esc(status)}</p>
+        <div class="pilgrim" role="img" aria-label="${formatMiles(info.miles) || "0"} of ${info.goal_miles} miles toward Bethlehem">
+          <div class="pilgrim-road">
+            <i class="pilgrim-fill" style="width:${here}%"></i>
+            <i class="pilgrim-here" style="left:clamp(7px, ${here}%, calc(100% - 18px))"></i>
+            ${starSvg("pilgrim-star")}
+          </div>
+          <div class="pilgrim-places"><span>Nazareth</span><span>Bethlehem</span></div>
+        </div>
+      </div>
+      <div class="companions${own ? " solo" : ""}">${people}</div>
+      ${address}
+      <h2 class="doors-title">The twenty-four days</h2>
+      <div class="doors${own ? " editable" : ""}">${doors}</div>
+      <h2 class="doors-title">Along the way</h2>
+      ${stops || `<p class="advent-empty">No movement on these days yet.</p>`}
+      <p class="advent-note">${note}</p>
+    </section>`;
+}
+
+function renderGuestDaySheet() {
+  const info = state.guest;
+  const day = info && info.days.find((item) => item.date === state.guestDate);
+  if (!day) return "";
+  const miles = day.miles ? formatMiles(day.miles) : "";
+  const minutes = day.minutes ? String(day.minutes) : "";
+  const error = state.error ? `<p class="banner bad" role="alert">${esc(state.error)}</p>` : "";
+  const clear = day.walks.length
+    ? `<button type="button" class="danger" data-act="clear-guest-day" data-date="${esc(day.date)}">Clear this day</button>`
+    : "";
+  return `<div class="sheet-back">
+    <div class="sheet stack" role="dialog" aria-modal="true" aria-label="${esc(longDate(day.date))}">
+      <h2>${esc(longDate(day.date))}</h2>
+      <p class="muted">Miles move the road. Minutes are kept with the day.</p>
+      ${error}
+      <form class="stack" data-act="save-guest-day">
+        <input type="hidden" name="date" value="${esc(day.date)}">
+        <label class="field">Miles
+          <input id="guest-miles" name="miles" inputmode="decimal" autocomplete="off" placeholder="2.5" value="${esc(miles)}">
+        </label>
+        <label class="field">Minutes
+          <input name="minutes" inputmode="numeric" autocomplete="off" placeholder="35" value="${esc(minutes)}">
+        </label>
+        <button class="primary" type="submit">Save this day</button>
+      </form>
+      ${clear}
+      <button type="button" class="secondary" data-act="close-sheet">Close</button>
+    </div>
+  </div>`;
 }
 
 function renderShareSheet() {
@@ -1035,6 +1225,7 @@ function loadShareUrl() {
 }
 
 function renderSheet() {
+  if (state.sheet === "guest-day") return renderGuestDaySheet();
   if (state.sheet === "share") return renderShareSheet();
   if (state.sheet !== "people") return "";
   const picks = state.people.map((person) => (
@@ -1116,7 +1307,17 @@ function paint() {
   const app = document.getElementById("app");
   const nav = document.getElementById("nav");
   document.body.classList.toggle("busy", state.busy);
-  document.body.classList.toggle("advent", state.tab === "advent" && !isAdmin());
+  document.body.classList.toggle("advent", Boolean(state.journey) || (state.tab === "advent" && !isAdmin()));
+  if (state.journey && !isAdmin()) {
+    nav.hidden = true;
+    app.innerHTML = renderJourneyPage();
+    if (state.scrollPending) {
+      app.scrollTop = 0;
+      state.scrollPending = false;
+    }
+    paintOverlay();
+    return;
+  }
   if (isAdmin()) {
     nav.hidden = true;
     app.innerHTML = renderAdmin();
@@ -1279,7 +1480,73 @@ function readMeals(data) {
   };
 }
 
+function readGuestNumber(raw, message) {
+  const text = String(raw ?? "").trim();
+  if (!text) return null;
+  const value = Number(text);
+  if (!Number.isFinite(value)) throw new Error(message);
+  return value;
+}
+
+async function startJourney(name) {
+  if (state.busy) return;
+  setBusy(true);
+  clearBanners();
+  try {
+    const created = await api(`/api/journeys?today=${encodeURIComponent(todayISO())}`, {
+      method: "POST",
+      body: { name },
+    });
+    history.pushState({ journey: created.token }, "", `/journey/${created.token}`);
+    state.journey = { token: created.token };
+    state.guest = created;
+    state.sheet = null;
+    state.scrollPending = true;
+    state.notice = `${created.name}'s road is ready. Tap a day to add miles.`;
+    paint();
+  } catch (err) {
+    showError(err.message || "That didn't go through.");
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function saveGuestDay(loggedOn, miles, minutes) {
+  if (state.busy || !state.journey || !state.journey.token) return;
+  const top = document.getElementById("app")?.scrollTop || 0;
+  setBusy(true);
+  clearBanners();
+  try {
+    state.guest = await api(
+      `/api/journeys/${state.journey.token}/${loggedOn}?today=${encodeURIComponent(todayISO())}`,
+      { method: "PUT", body: { miles, minutes } },
+    );
+    state.sheet = null;
+    state.error = "";
+    state.notice = miles || minutes ? `${shortDate(loggedOn)} saved.` : `${shortDate(loggedOn)} cleared.`;
+    paint();
+    const scroller = document.getElementById("app");
+    if (scroller) scroller.scrollTop = top;
+  } catch (err) {
+    state.error = err.message || "That didn't go through.";
+    paintOverlay();
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function onSubmit(act, data) {
+  if (act === "start-journey") {
+    await startJourney(String(data.get("name") || ""));
+    return;
+  }
+  if (act === "save-guest-day") {
+    const miles = readGuestNumber(data.get("miles"), "Miles should be a number.");
+    const minutes = readGuestNumber(data.get("minutes"), "Minutes should be a whole number.");
+    if (minutes != null && !Number.isInteger(minutes)) throw new Error("Minutes should be a whole number.");
+    await saveGuestDay(String(data.get("date") || ""), miles, minutes);
+    return;
+  }
   if (act === "welcome" || act === "add-person") {
     const created = await api("/api/people", { method: "POST", body: { name: String(data.get("name") || "") } });
     if (act === "welcome" || !state.personId) setPerson(created.id);
@@ -1500,6 +1767,50 @@ document.addEventListener("click", (event) => {
     go(state.date || todayISO(), "advent");
     return;
   }
+  if (act === "open-shared-journey") {
+    history.pushState({ journey: true }, "", "/journey");
+    state.journey = { token: "" };
+    state.sheet = null;
+    state.scrollPending = true;
+    clearBanners();
+    refresh();
+    return;
+  }
+  if (act === "guest-day") {
+    state.sheet = "guest-day";
+    state.guestDate = button.dataset.date;
+    state.error = "";
+    paintOverlay();
+    document.getElementById("guest-miles")?.focus();
+    return;
+  }
+  if (act === "clear-guest-day") {
+    saveGuestDay(button.dataset.date, null, null);
+    return;
+  }
+  if (act === "copy-journey") {
+    const input = document.getElementById("journey-url");
+    if (!input) return;
+    input.focus();
+    input.select();
+    input.setSelectionRange(0, input.value.length);
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch (err) {
+      copied = false;
+    }
+    const finish = (ok) => {
+      button.textContent = ok ? "Copied" : "Copy";
+      if (!ok) showError("Select the address and copy it.");
+    };
+    if (copied || !navigator.clipboard) {
+      finish(copied);
+      return;
+    }
+    navigator.clipboard.writeText(input.value).then(() => finish(true)).catch(() => finish(false));
+    return;
+  }
   if (act === "advent-day") {
     const stop = document.getElementById(`advent-${button.dataset.date}`);
     const scroller = document.getElementById("app");
@@ -1582,6 +1893,17 @@ document.addEventListener("submit", (event) => {
     pending.catch((err) => showError(err.message || "Something went wrong."));
     return;
   }
+  if (act === "start-journey" || act === "save-guest-day") {
+    pending.catch((err) => {
+      if (act === "save-guest-day") {
+        state.error = err.message || "That didn't go through.";
+        paintOverlay();
+        return;
+      }
+      showError(err.message || "That didn't go through.");
+    });
+    return;
+  }
   run(() => pending);
 });
 
@@ -1647,7 +1969,16 @@ function adventPath() {
   return location.pathname === "/advent" || location.pathname === "/advent/";
 }
 
+function journeyRoute() {
+  const path = location.pathname.replace(/\/+$/, "") || "/";
+  if (path === "/journey") return { token: "" };
+  const match = path.match(/^\/journey\/([A-Za-z0-9_-]+)$/);
+  if (match) return { token: match[1] };
+  return null;
+}
+
 state.date = todayISO();
+state.journey = journeyRoute();
 if (adventPath()) state.tab = "advent";
 const askedDate = new URLSearchParams(location.search).get("date");
 if (parseISODate(askedDate)) state.date = askedDate;
@@ -1658,6 +1989,13 @@ if (savedPerson) {
 }
 document.getElementById("app").innerHTML = `<p class="muted">Loading…</p>`;
 window.addEventListener("popstate", () => {
+  state.journey = journeyRoute();
+  state.sheet = null;
+  state.confirm = null;
+  if (state.journey) {
+    refresh();
+    return;
+  }
   go(null, adventPath() ? "advent" : "calendar");
 });
 refresh();
