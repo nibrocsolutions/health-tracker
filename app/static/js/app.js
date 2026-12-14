@@ -962,7 +962,6 @@ function renderAdvent() {
 }
 
 function renderShareSheet() {
-  const format = "yyyy-MM-dd'T'HH:mm";
   const address = state.shareUrl
     ? `<label class="field">Address
         <span class="copyline">
@@ -984,17 +983,16 @@ function renderShareSheet() {
         <li>Open Shortcuts and tap +. Stay on the screen that says “Add actions from below to create a shortcut.”</li>
         <li>At the bottom of that screen, tap Info. It is the circled i, in the row with undo and the play button. Turn on Show in Share Sheet, and set it to receive Images and Files. A screenshot that has not been saved to Photos is still a picture. Tap the name at the top and rename it Daily.</li>
         <li>On a new shortcut, tap the search box under that sentence. On the Daily shortcut you already made, the search box is at the bottom of the actions. Type <code>handoff</code> and tap Continue Shortcut in App. If the search shows categories instead, tap Scripting, then Control Flow, then Continue Shortcut in App. Press and hold that action and drag it to the top. Sharing from Photos runs in a small space and closes before the picture is sent, so nothing reaches Daily. This action opens Shortcuts, where the picture can be sent.</li>
-        <li>Search for <code>Date</code> and tap Format Date. Tap Date and choose Current Date. Do not leave Date set to Shortcut Input. A screenshot that is not in Photos has no date, and Format Date then stops the shortcut before the picture is sent. Tap Date Format, choose Custom, and paste <code>${esc(format)}</code>. Daily still reads a date or time printed on the picture first. This formatted date is only the backup.</li>
+        <li>If Format Date is already in the shortcut, delete it. Delete the text field named <code>phone_time</code> too. A picture shared from the Fitness app, or a screenshot that has not been saved to Photos, is not a date. Format Date then stops the shortcut with Conversion Error, and the picture is never sent. Daily reads the date and time printed on the picture.</li>
         <li>Search for Get Contents of URL and tap it. Paste this address. If the shortcut already exists, replace the old address with this one.
           ${address}
           <p>Tap Show More, or the arrow on that action. Set Method to POST and Request Body to Form. Pressing play with no picture should show 422 in the Pi log. A 405 means Method is still GET, and the picture is never sent.</p>
-          <p>Tap Add New Field. Choose File, name it <code>picture</code>, and set the value to Shortcut Input.</p>
-          <p>Tap Add New Field again. Leave it as Text, name it <code>phone_time</code>, and set the value to Formatted Date.</p>
+          <p>Tap Add New Field. Choose File, name it <code>picture</code>, and set the value to Shortcut Input. That field is the picture from the share sheet, including one that has not been saved to Photos.</p>
         </li>
         <li>Search for Show Notification. Set the body to <code>Workout added to Daily.</code> Tap Done.</li>
         <li>This step is outside Shortcuts. Open the workout picture, tap the share icon, and tap Daily. If Daily is missing, scroll the apps and tap More.</li>
       </ol>
-      <p class="muted">Daily reads the workout from the picture first, including a date or time printed on it. Anything the picture does not show is filled from the phone. The picture is still added when a date is missing, so Format Date must stay on Current Date.</p>
+      <p class="muted">Daily reads the workout from the picture first, including a date or time printed on it. The picture is still added when a date is missing. Format Date is what turns a Fitness share into Conversion Error, so that action stays out of the shortcut.</p>
       <p class="muted">The picture is not kept. In the shortcut, the picture field has to be a File set to Shortcut Input. A screenshot that has not been saved to Photos is fine.</p>
       <button type="button" class="secondary" data-act="close-sheet">Close</button>
     </div>
