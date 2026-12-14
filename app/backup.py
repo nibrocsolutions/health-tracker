@@ -10,8 +10,18 @@ from pydantic import ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.models import DayLog, Meal, Person, ShareGroup, ShareMember, Workout, utcnow
-from app.schemas import DayWrite, MealIn, PersonIn
+from app.models import (
+    AdventDay,
+    AdventJourney,
+    DayLog,
+    Meal,
+    Person,
+    ShareGroup,
+    ShareMember,
+    Workout,
+    utcnow,
+)
+from app.schemas import DayWrite, GuestDayIn, MealIn, PersonIn
 from app.serialize import isoformat_utc
 
 FORMAT = "health-backup"
@@ -69,6 +79,7 @@ def export_backup(db: Session) -> dict:
     meals = db.scalars(select(Meal).order_by(Meal.id)).all()
     workouts = db.scalars(select(Workout).order_by(Workout.id)).all()
     groups = db.scalars(select(ShareGroup).order_by(ShareGroup.id)).all()
+    journeys = db.scalars(select(AdventJourney).order_by(AdventJourney.id)).all()
     return {
         "format": FORMAT,
         "version": VERSION,
@@ -126,6 +137,24 @@ def export_backup(db: Session) -> dict:
                 "person_ids": [int(part) for part in group.members_key.split(",") if part],
             }
             for group in groups
+        ],
+        "journeys": [
+            {
+                "id": journey.id,
+                "token": journey.token,
+                "name": journey.name,
+                "year": journey.year,
+                "created_at": isoformat_utc(journey.created_at),
+                "days": [
+                    {
+                        "date": day.logged_on.isoformat(),
+                        "miles": day.miles,
+                        "minutes": day.minutes,
+                    }
+                    for day in journey.days
+                ],
+            }
+            for journey in journeys
         ],
     }
 
@@ -242,7 +271,14 @@ def _validate(payload: object) -> dict:
             raise BackupError(f"Workout {index} repeats an id.")
         seen_workouts.add(workout_id)
         workouts.append(_workout_row(row, index, workout_id, day_id))
-    return {"people": people, "days": days, "meals": meals, "workouts": workouts, "share_groups": share_groups}
+    return {
+        "people": people,
+        "days": days,
+        "meals": meals,
+        "workouts": workouts,
+        "share_groups": share_groups,
+        "journeys": _advent_journeys(payload),
+    }
 
 
 def _share_groups(payload: dict, seen_people: set[int], seen_tokens: set[str]) -> list[dict]:
@@ -279,6 +315,71 @@ def _share_groups(payload: dict, seen_people: set[int], seen_tokens: set[str]) -
             raise BackupError(f"{label} needs a token.")
         groups.append({"token": token, "person_ids": ids})
     return groups
+
+
+def _advent_journeys(payload: dict) -> list[dict] | None:
+    if "journeys" not in payload:
+        return None
+    raw = payload.get("journeys")
+    if not isinstance(raw, list):
+        raise BackupError("The backup's journeys are not a list.")
+    journeys = []
+    seen_ids: set[int] = set()
+    seen_tokens: set[str] = set()
+    for index, row in enumerate(raw, start=1):
+        label = f"Journey {index}"
+        if not isinstance(row, dict):
+            raise BackupError(f"{label} is not a record.")
+        journey_id = _ident(row.get("id"), label)
+        if journey_id in seen_ids:
+            raise BackupError(f"{label} repeats an id.")
+        seen_ids.add(journey_id)
+        token = str(row.get("token") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", token):
+            raise BackupError(f"{label} needs an address Daily understands.")
+        if token in seen_tokens:
+            raise BackupError(f"{label} repeats an address.")
+        seen_tokens.add(token)
+        try:
+            name = PersonIn(name=str(row.get("name", ""))).name
+        except ValidationError as exc:
+            raise BackupError(f"{label}: {_message(exc)}") from exc
+        year = row.get("year")
+        if isinstance(year, bool) or not isinstance(year, int) or not 2000 <= year <= 2100:
+            raise BackupError(f"{label} needs a year between 2000 and 2100.")
+        days = []
+        seen_dates: set[date] = set()
+        raw_days = row.get("days") or []
+        if not isinstance(raw_days, list):
+            raise BackupError(f"{label} days are not a list.")
+        for day_index, day in enumerate(raw_days, start=1):
+            day_label = f"{label} day {day_index}"
+            if not isinstance(day, dict):
+                raise BackupError(f"{day_label} is not a record.")
+            logged_on = _parse_day(day.get("date"), day_label)
+            if logged_on.year != year or logged_on.month != 12 or not 1 <= logged_on.day <= 24:
+                raise BackupError(f"{day_label} is outside this Advent.")
+            if logged_on in seen_dates:
+                raise BackupError(f"{day_label} repeats a date.")
+            seen_dates.add(logged_on)
+            try:
+                body = GuestDayIn(miles=day.get("miles"), minutes=day.get("minutes"))
+            except ValidationError as exc:
+                raise BackupError(f"{day_label}: {_message(exc)}") from exc
+            if body.miles is None and body.minutes is None:
+                raise BackupError(f"{day_label} is empty.")
+            days.append({"logged_on": logged_on, "miles": body.miles, "minutes": body.minutes})
+        journeys.append(
+            {
+                "id": journey_id,
+                "token": token,
+                "name": name,
+                "year": year,
+                "created_at": _parse_dt(row.get("created_at"), label),
+                "days": days,
+            }
+        )
+    return journeys
 
 
 def _share_token(value: object, index: int, seen: set[str]) -> str | None:
@@ -415,6 +516,23 @@ def restore_backup(db: Session, payload: object) -> dict:
         db.flush()
         for person_id in row["person_ids"]:
             db.add(ShareMember(group_id=group.id, person_id=person_id))
+    if data["journeys"] is not None:
+        db.execute(delete(AdventDay))
+        db.execute(delete(AdventJourney))
+        db.flush()
+        for row in data["journeys"]:
+            db.add(
+                AdventJourney(
+                    id=row["id"],
+                    token=row["token"],
+                    name=row["name"],
+                    year=row["year"],
+                    created_at=row["created_at"],
+                )
+            )
+            db.flush()
+            for day in row["days"]:
+                db.add(AdventDay(journey_id=row["id"], **day))
     db.commit()
     return {
         "people": len(data["people"]),

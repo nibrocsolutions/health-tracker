@@ -4,6 +4,52 @@ FEELINGS = {"", "great", "good", "okay", "low", "rough"}
 KINDS = {"cardio", "weights"}
 
 
+class GuestDayIn(BaseModel):
+    miles: float | None = None
+    minutes: int | None = None
+
+    @field_validator("miles", mode="before")
+    @classmethod
+    def blank_miles(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        return value
+
+    @field_validator("minutes", mode="before")
+    @classmethod
+    def blank_minutes(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        return value
+
+    @field_validator("miles")
+    @classmethod
+    def check_miles(cls, value: float | None) -> float | None:
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            raise ValueError("Miles should be a number.")
+        miles = round(float(value), 2)
+        if miles == 0:
+            return None
+        if not 0 < miles <= 100:
+            raise ValueError("Miles for one day should be between 0 and 100.")
+        return miles
+
+    @field_validator("minutes")
+    @classmethod
+    def check_minutes(cls, value: int | None) -> int | None:
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("Minutes should be a whole number.")
+        if value == 0:
+            return None
+        if not 1 <= value <= 24 * 60:
+            raise ValueError("Minutes should be between 1 and 1440.")
+        return value
+
+
 class PersonIn(BaseModel):
     name: str = Field(min_length=1, max_length=40)
 

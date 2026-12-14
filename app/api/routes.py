@@ -6,13 +6,13 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.advent import advent_summary
+from app.advent import JourneyError, JourneyNotFound, advent_summary, create_guest_journey, guest_summary, save_guest_day
 from app.config import settings
 from app.database import get_db
 from app.models import Person
 from app.photos import WorkoutPhotoError
 from app.queries import person_or_404
-from app.schemas import DayWrite, MealsWrite, PersonIn, WorkoutIn
+from app.schemas import DayWrite, GuestDayIn, MealsWrite, PersonIn, WorkoutIn
 from app.serialize import person_out
 from app.share import share_message, share_page
 from app.service import (
@@ -308,3 +308,43 @@ def advent(today: date | None = None, year: int | None = None, db: Session = Dep
     if year is not None and not 2000 <= year <= 2100:
         raise HTTPException(status_code=422, detail="Pick a year between 2000 and 2100.")
     return advent_summary(db, today or date.today(), year)
+
+
+def _journey_url(summary: dict) -> dict:
+    summary["url"] = f"{settings.public_base}/journey/{summary['token']}"
+    return summary
+
+
+def _journey_call(work):
+    try:
+        return _journey_url(work())
+    except JourneyNotFound as exc:
+        raise HTTPException(status_code=404, detail="That journey is not on this Daily.") from exc
+    except JourneyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/api/journeys", status_code=201)
+def post_journey(payload: PersonIn, today: date | None = None, db: Session = Depends(get_db)) -> dict:
+    when = today or date.today()
+    return _journey_call(lambda: create_guest_journey(db, payload.name, when))
+
+
+@router.get("/api/journeys/{token}")
+def get_journey(token: str, today: date | None = None, db: Session = Depends(get_db)) -> dict:
+    when = today or date.today()
+    return _journey_call(lambda: guest_summary(db, token, when))
+
+
+@router.put("/api/journeys/{token}/{logged_on}")
+def put_journey_day(
+    token: str,
+    logged_on: date,
+    payload: GuestDayIn,
+    today: date | None = None,
+    db: Session = Depends(get_db),
+) -> dict:
+    when = today or date.today()
+    return _journey_call(
+        lambda: save_guest_day(db, token, logged_on, payload.miles, payload.minutes, when)
+    )

@@ -96,8 +96,15 @@ def service_worker() -> Response:
 @app.get("/")
 @app.get("/advent")
 @app.get("/advent/")
+@app.get("/journey")
+@app.get("/journey/")
 def index() -> HTMLResponse:
     return HTMLResponse(index_html(), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/journey/{token}")
+def journey_page(token: str) -> HTMLResponse:
+    return index()
 
 
 @app.get("/admin")
