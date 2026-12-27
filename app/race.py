@@ -1,7 +1,7 @@
 """The Lo Tide 5K on March 13, 2027, and the marks Rob and Jenny are trying to beat."""
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -11,6 +11,7 @@ from app.models import DayLog, Person, Workout
 
 RACE_NAME = "Lo Tide 5K"
 RACE_DATE = date(2027, 3, 13)
+TRAINING_START = date(2026, 12, 25)
 RACE_PLACE = "Carolina Beach"
 FIVE_K_MILES = 3.1
 BEST_MINUTES = 56.37
@@ -28,14 +29,18 @@ def race_summary(db: Session, today: date) -> dict:
         people.setdefault(person.name.strip().casefold(), person)
 
     companions = []
+    found = []
     for name in COMPANIONS:
         person = people.get(name.casefold())
         companions.append(_person_goal(db, name, person))
+        if person is not None:
+            found.append((person.name, person))
 
     days_left = (RACE_DATE - today).days
     return {
         "name": RACE_NAME,
         "date": RACE_DATE.isoformat(),
+        "start": TRAINING_START.isoformat(),
         "place": RACE_PLACE,
         "today": today.isoformat(),
         "days_left": days_left,
@@ -45,23 +50,25 @@ def race_summary(db: Session, today: date) -> dict:
         "best_minutes": BEST_MINUTES,
         "best_pace": BEST_PACE,
         "people": companions,
+        "days": _calendar(db, found, today),
     }
 
 
 def _person_goal(db: Session, fallback: str, person: Person | None) -> dict:
+    empty = {
+        "name": fallback,
+        "found": False,
+        "longest_miles": 0,
+        "reached_five_k": False,
+        "best_minutes": None,
+        "best_pace": None,
+        "best_pace_label": None,
+        "beat_time": False,
+        "beat_pace": False,
+        "efforts": [],
+    }
     if person is None:
-        return {
-            "name": fallback,
-            "found": False,
-            "longest_miles": 0,
-            "reached_five_k": False,
-            "best_minutes": None,
-            "best_pace": None,
-            "best_pace_label": None,
-            "beat_time": False,
-            "beat_pace": False,
-            "efforts": [],
-        }
+        return empty
     rows = db.scalars(
         select(DayLog)
         .where(DayLog.person_id == person.id)
@@ -74,16 +81,21 @@ def _person_goal(db: Session, fallback: str, person: Person | None) -> dict:
     best_pace = None
     best_pace_label = None
     for day in rows:
-        for workout in day.workouts:
-            miles = workout.distance_mi if workout.distance_mi and workout.distance_mi > 0 else None
-            if miles is None:
-                continue
-            if miles > longest:
+        workouts = sorted(day.workouts, key=lambda workout: workout.id)
+        for workout in workouts:
+            miles = _miles(workout)
+            if miles is not None and miles > longest:
                 longest = miles
-            if not FIVE_K_LOW <= miles <= FIVE_K_HIGH:
-                continue
-            pace = _pace_per_mile(workout.pace, workout.minutes, miles)
-            effort = {
+        if not workouts:
+            continue
+        # The 5K is the first workout recorded that day. Later workouts stay separate.
+        workout = workouts[0]
+        miles = _miles(workout)
+        if miles is None or not FIVE_K_LOW <= miles <= FIVE_K_HIGH:
+            continue
+        pace = _pace_per_mile(workout.pace, workout.minutes, miles)
+        efforts.append(
+            {
                 "date": day.logged_on.isoformat(),
                 "activity": workout.activity or "Movement",
                 "miles": _num(miles),
@@ -91,12 +103,12 @@ def _person_goal(db: Session, fallback: str, person: Person | None) -> dict:
                 "pace": workout.pace,
                 "pace_per_mile": _num(pace) if pace is not None else None,
             }
-            efforts.append(effort)
-            if workout.minutes and (best_minutes is None or workout.minutes < best_minutes):
-                best_minutes = workout.minutes
-            if pace is not None and (best_pace is None or pace < best_pace):
-                best_pace = pace
-                best_pace_label = workout.pace or _pace_label(pace)
+        )
+        if workout.minutes and (best_minutes is None or workout.minutes < best_minutes):
+            best_minutes = workout.minutes
+        if pace is not None and (best_pace is None or pace < best_pace):
+            best_pace = pace
+            best_pace_label = workout.pace or _pace_label(pace)
     efforts.sort(key=lambda item: item["date"], reverse=True)
     longest = _num(longest)
     return {
@@ -111,6 +123,67 @@ def _person_goal(db: Session, fallback: str, person: Person | None) -> dict:
         "beat_pace": best_pace is not None and best_pace < BEST_PACE,
         "efforts": efforts[:8],
     }
+
+
+def _calendar(db: Session, found: list[tuple[str, Person]], today: date) -> list[dict]:
+    by_person = {}
+    if found:
+        rows = db.scalars(
+            select(DayLog)
+            .where(
+                DayLog.person_id.in_([person.id for _, person in found]),
+                DayLog.logged_on >= TRAINING_START,
+                DayLog.logged_on <= RACE_DATE,
+            )
+            .options(selectinload(DayLog.workouts))
+        ).all()
+        by_person = {(day.person_id, day.logged_on): day for day in rows}
+
+    days = []
+    logged_on = TRAINING_START
+    while logged_on <= RACE_DATE:
+        walks = []
+        for name, person in found:
+            day = by_person.get((person.id, logged_on))
+            if day is None:
+                continue
+            workouts = sorted(day.workouts, key=lambda workout: workout.id)
+            for index, workout in enumerate(workouts):
+                miles = _miles(workout)
+                walks.append(
+                    {
+                        "person": name,
+                        "activity": workout.activity or ("Weights" if workout.kind == "weights" else "Movement"),
+                        "kind": workout.kind,
+                        "minutes": workout.minutes,
+                        "miles": _num(miles) if miles else None,
+                        "pace": workout.pace,
+                        "calories": workout.calories,
+                        "taken_at": workout.taken_at,
+                        "first": index == 0,
+                        "five_k": index == 0 and miles is not None and FIVE_K_LOW <= miles <= FIVE_K_HIGH,
+                    }
+                )
+        days.append(
+            {
+                "date": logged_on.isoformat(),
+                "number": logged_on.day,
+                "month": logged_on.month,
+                "year": logged_on.year,
+                "today": logged_on == today,
+                "future": logged_on > today,
+                "race_day": logged_on == RACE_DATE,
+                "walks": walks,
+            }
+        )
+        logged_on += timedelta(days=1)
+    return days
+
+
+def _miles(workout: Workout) -> float | None:
+    if workout.distance_mi and workout.distance_mi > 0:
+        return float(workout.distance_mi)
+    return None
 
 
 def _pace_per_mile(pace: str | None, minutes: int | None, miles: float) -> float | None:
