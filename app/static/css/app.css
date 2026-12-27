@@ -713,6 +713,20 @@ button.door { font: inherit; }
   font-weight: 750;
   color: var(--teal-dark);
 }
+.race-links { display: flex; gap: 8px; margin: 0; }
+.race-links a {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+  color: var(--teal-dark);
+  font-weight: 750;
+  text-decoration: none;
+}
 .race-goals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .race-goal {
   padding: 10px 8px;

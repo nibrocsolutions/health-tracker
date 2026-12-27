@@ -1234,6 +1234,10 @@ function renderRace() {
       <h1>Lo Tide 5K</h1>
       <p class="lede">Steve Haydu St. Patrick's Lo Tide Run. The 5K starts at 8:15 AM. Walk or run. The goals are to finish at least a 5K, and to beat the best time and pace.</p>
       <p class="race-count">${esc(raceCountdown(info))}</p>
+      <p class="race-links">
+        <a href="https://runsignup.com/Race/NC/CarolinaBeach/LoTideRun" target="_blank" rel="noopener noreferrer">Race page</a>
+        <a href="https://runsignup.com/Race/LoTideRun/Page/Course" target="_blank" rel="noopener noreferrer">Race map</a>
+      </p>
       <div class="race-goals">
         ${raceGoal("Distance", "3.1 mi", "Finish at least a 5K", anyFive)}
         ${raceGoal("Time", "56.37 min", "Beat the best 5K time", anyTime)}

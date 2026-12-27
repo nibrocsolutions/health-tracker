@@ -990,6 +990,8 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
 
     script = client.get("/static/js/app.js")
     assert "Lo Tide 5K" in script.text
+    assert "https://runsignup.com/Race/NC/CarolinaBeach/LoTideRun" in script.text
+    assert "https://runsignup.com/Race/LoTideRun/Page/Course" in script.text
     assert "56.37 min" in script.text
     assert "18.18 /mi" in script.text
     assert "Advent Adventure" in script.text
