@@ -1,4 +1,4 @@
-"""The Lo Tide 5K on March 13, 2027, and the marks Rob and Jenny are trying to beat."""
+"""The Lo Tide 5K on March 13, 2027, and Rob and Jenny's best 5K time and pace."""
 
 from datetime import date, timedelta
 
@@ -13,8 +13,6 @@ RACE_DATE = date(2027, 3, 13)
 TRAINING_START = date(2026, 12, 25)
 RACE_PLACE = "Carolina Beach"
 FIVE_K_MILES = 3.1
-BEST_MINUTES = 56.37
-BEST_PACE = 18.18
 
 
 def race_summary(db: Session, today: date) -> dict:
@@ -41,8 +39,6 @@ def race_summary(db: Session, today: date) -> dict:
         "race_day": days_left == 0,
         "finished": days_left < 0,
         "five_k_miles": FIVE_K_MILES,
-        "best_minutes": BEST_MINUTES,
-        "best_pace": BEST_PACE,
         "people": companions,
         "days": _calendar(db, found, today),
     }
@@ -57,8 +53,6 @@ def _person_goal(db: Session, fallback: str, person: Person | None) -> dict:
         "best_minutes": None,
         "best_pace": None,
         "best_pace_label": None,
-        "beat_time": False,
-        "beat_pace": False,
         "efforts": [],
     }
     if person is None:
@@ -113,8 +107,6 @@ def _person_goal(db: Session, fallback: str, person: Person | None) -> dict:
         "best_minutes": best_minutes,
         "best_pace": _num(best_pace) if best_pace is not None else None,
         "best_pace_label": best_pace_label,
-        "beat_time": best_minutes is not None and best_minutes < BEST_MINUTES,
-        "beat_pace": best_pace is not None and best_pace < BEST_PACE,
         "efforts": efforts[:8],
     }
 

@@ -967,8 +967,8 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     assert body["date"] == "2027-03-13"
     assert body["days_left"] == 76
     assert body["five_k_miles"] == 3.1
-    assert body["best_minutes"] == 56.37
-    assert body["best_pace"] == 18.18
+    assert "best_minutes" not in body
+    assert "best_pace" not in body
     rob_goal = body["people"][0]
     jenny_goal = body["people"][1]
     assert rob_goal["name"] == "Rob"
@@ -976,16 +976,14 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     assert rob_goal["reached_five_k"] is True
     assert rob_goal["best_minutes"] == 50
     assert rob_goal["best_pace_label"] == "16:08/mi"
-    assert rob_goal["beat_time"] is True
-    assert rob_goal["beat_pace"] is True
+    assert "beat_time" not in rob_goal
+    assert "beat_pace" not in rob_goal
     assert [effort["miles"] for effort in rob_goal["efforts"]] == [3.1, 3.1, 6.2, 3.11]
     assert [effort["five_k_minutes"] for effort in rob_goal["efforts"]] == [54, 50, 55, 54.82]
     assert [effort["five_k_pace_label"] for effort in rob_goal["efforts"]] == ["17:25/mi", "16:08/mi", "17:45/mi", "17:41/mi"]
     assert jenny_goal["name"] == "jenny"
     assert jenny_goal["reached_five_k"] is True
     assert jenny_goal["best_minutes"] == 58
-    assert jenny_goal["beat_time"] is False
-    assert jenny_goal["beat_pace"] is False
     assert jenny_goal["best_pace_label"] == "18:43/mi"
     assert [effort["minutes"] for effort in jenny_goal["efforts"]] == [59, 58]
 
@@ -1025,13 +1023,15 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     assert "Lo Tide 5K" in script.text
     assert "https://runsignup.com/Race/NC/CarolinaBeach/LoTideRun" in script.text
     assert "https://runsignup.com/Race/LoTideRun/Page/Course" in script.text
-    assert "56.37 min" in script.text
-    assert "18.18 /mi" in script.text
+    assert "56.37" not in script.text
+    assert "18.18" not in script.text
+    assert "Beat " not in script.text
     assert "bestRaceMark" in script.text
     assert 'raceGoal("Time", timeValue' in script.text
     assert 'raceGoal("Pace", paceValue' in script.text
-    assert "anyTime ? bestTime : info.best_minutes" in script.text
-    assert "anyPace ? bestPace : info.best_pace" in script.text
+    assert "Best 5K time" in script.text
+    assert "Best 5K pace" in script.text
+    assert "The time and pace cards show the current best" in script.text
     assert "5K split" in script.text
     assert "Training days" in script.text
     assert "The first workout recorded that day is the 5K" not in script.text
