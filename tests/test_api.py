@@ -50,7 +50,10 @@ def test_health_and_home_page(client):
     assert 'data-tab="today"' in page.text
     assert 'data-tab="progress"' in page.text
     assert page.text.index('data-tab="progress"') < page.text.index('data-tab="advent"')
+    assert 'data-tab="race"' in page.text
+    assert page.text.index('data-tab="advent"') < page.text.index('data-tab="race"')
     assert client.get("/advent").status_code == 200
+    assert client.get("/5k").status_code == 200
     script = client.get("/static/js/app.js")
     assert script.status_code == 200
     assert 'tab: "calendar"' in script.text
@@ -941,3 +944,52 @@ def test_shared_journey_is_separate_from_the_health_log(client):
     script = client.get("/static/js/app.js")
     assert "Start your own journey" in script.text
     assert "Tap a day to add miles and minutes." in script.text
+
+
+def test_lotide_5k_tracks_distance_time_and_pace(client):
+    rob = _person(client, "Rob")
+    jenny = _person(client, "jenny")
+    other = _person(client, "Alex")
+    _movement(rob["id"], "2026-12-01", miles=1.9, minutes=35, pace="18:41/mi")
+    _movement(rob["id"], "2027-01-10", miles=3.11, minutes=55, pace="17:40/mi", activity="Outdoor Run")
+    _movement(rob["id"], "2027-01-17", miles=6.2, minutes=110, pace="17:44/mi")
+    _movement(jenny["id"], "2027-02-01", miles=3.1, minutes=58, pace="18:41/mi")
+    _movement(other["id"], "2027-02-02", miles=3.1, minutes=40, pace="12:00/mi")
+
+    goal = client.get("/api/race", params={"today": "2026-12-27"})
+    assert goal.status_code == 200, goal.text
+    body = goal.json()
+    assert body["name"] == "Lo Tide 5K"
+    assert body["date"] == "2027-03-13"
+    assert body["days_left"] == 76
+    assert body["five_k_miles"] == 3.1
+    assert body["best_minutes"] == 56.37
+    assert body["best_pace"] == 18.18
+    rob_goal = body["people"][0]
+    jenny_goal = body["people"][1]
+    assert rob_goal["name"] == "Rob"
+    assert rob_goal["longest_miles"] == 6.2
+    assert rob_goal["reached_five_k"] is True
+    assert rob_goal["best_minutes"] == 55
+    assert rob_goal["best_pace_label"] == "17:40/mi"
+    assert rob_goal["beat_time"] is True
+    assert rob_goal["beat_pace"] is True
+    assert [effort["miles"] for effort in rob_goal["efforts"]] == [3.11]
+    assert jenny_goal["name"] == "jenny"
+    assert jenny_goal["reached_five_k"] is True
+    assert jenny_goal["best_minutes"] == 58
+    assert jenny_goal["beat_time"] is False
+    assert jenny_goal["beat_pace"] is False
+    assert jenny_goal["best_pace_label"] == "18:41/mi"
+
+    race_day = client.get("/api/race", params={"today": "2027-03-13"}).json()
+    assert race_day["race_day"] is True
+    assert race_day["days_left"] == 0
+    after = client.get("/api/race", params={"today": "2027-03-14"}).json()
+    assert after["finished"] is True
+
+    script = client.get("/static/js/app.js")
+    assert "Lo Tide 5K" in script.text
+    assert "56.37 min" in script.text
+    assert "18.18 /mi" in script.text
+    assert "Advent Adventure" in script.text

@@ -42,6 +42,7 @@ docker compose down
 - Write down hours of sleep for the day. Half hours are fine, such as 7.5
 - Open on the calendar. Move between months and tap any day. A dot takes the color of that day's feeling. The day opens under the month, and Log this day edits it
 - Look at this week on Progress: meals, minutes, glasses of water, hours of sleep, a weight trend, and recent blood pressure
+- Open the Lo Tide 5K page for the race on March 13, 2027 in Carolina Beach. The goals are to finish at least 3.1 miles, and to beat 56.37 minutes and a pace of 18.18 minutes per mile. Rob and Jenny are counted separately. A session counts as a 5K when it is between 3.0 and 3.4 miles
 - Open Advent Adventure for December 1 through December 24. Mary and Joseph's road from Nazareth to Bethlehem is about 90 miles. The road uses the farther of Rob's miles and Jenny's miles, counted once. A session with no distance is still listed
 - Share [https://health.nibrocsolutions.com/journey](https://health.nibrocsolutions.com/journey) on its own. That page shows Rob and Jenny's road and no other part of the log. Someone can start their own journey there and tap a day to write miles and minutes
 - Rename or remove a person. Removing someone removes their days
@@ -83,6 +84,8 @@ pytest
 | POST | `/api/days/{person_id}/{date}/workouts` | Add a cardio or weights session |
 | DELETE | `/api/workouts/{id}` | Remove a session |
 | GET | `/api/progress?person_id=&today=` | This week, including glasses of water and hours of sleep, recent weight, recent blood pressure |
+| GET | `/api/race?today=` | Rob and Jenny's progress toward the Lo Tide 5K |
+| GET | `/5k` | Lo Tide 5K goal page |
 | GET | `/api/advent?today=&year=` | Rob and Jenny's movement from December 1 through December 24, toward 90 miles |
 | GET | `/advent` | Advent Adventure page |
 | GET | `/journey` | Rob and Jenny's road, by itself, with a way to start another journey |
