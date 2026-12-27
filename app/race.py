@@ -16,9 +16,6 @@ RACE_PLACE = "Carolina Beach"
 FIVE_K_MILES = 3.1
 BEST_MINUTES = 56.37
 BEST_PACE = 18.18
-# A 5K is about 3.1 miles. A little long still counts. A 10K does not.
-FIVE_K_LOW = 3.0
-FIVE_K_HIGH = 3.4
 
 _PACE = re.compile(r"^(\d{1,2}):(\d{2})/(mi|km)$")
 
@@ -91,21 +88,23 @@ def _person_goal(db: Session, fallback: str, person: Person | None) -> dict:
         # The 5K is the first workout recorded that day. Later workouts stay separate.
         workout = workouts[0]
         miles = _miles(workout)
-        if miles is None or not FIVE_K_LOW <= miles <= FIVE_K_HIGH:
+        if miles is None or miles < FIVE_K_MILES:
             continue
         pace = _pace_per_mile(workout.pace, workout.minutes, miles)
+        five_k_minutes = _five_k_minutes(workout.minutes, miles)
         efforts.append(
             {
                 "date": day.logged_on.isoformat(),
                 "activity": workout.activity or "Movement",
                 "miles": _num(miles),
                 "minutes": workout.minutes,
+                "five_k_minutes": five_k_minutes,
                 "pace": workout.pace,
                 "pace_per_mile": _num(pace) if pace is not None else None,
             }
         )
-        if workout.minutes and (best_minutes is None or workout.minutes < best_minutes):
-            best_minutes = workout.minutes
+        if five_k_minutes is not None and (best_minutes is None or five_k_minutes < best_minutes):
+            best_minutes = five_k_minutes
         if pace is not None and (best_pace is None or pace < best_pace):
             best_pace = pace
             best_pace_label = workout.pace or _pace_label(pace)
@@ -161,7 +160,7 @@ def _calendar(db: Session, found: list[tuple[str, Person]], today: date) -> list
                         "calories": workout.calories,
                         "taken_at": workout.taken_at,
                         "first": index == 0,
-                        "five_k": index == 0 and miles is not None and FIVE_K_LOW <= miles <= FIVE_K_HIGH,
+                        "five_k": index == 0 and miles is not None and miles >= FIVE_K_MILES,
                     }
                 )
         days.append(
@@ -178,6 +177,14 @@ def _calendar(db: Session, found: list[tuple[str, Person]], today: date) -> list
         )
         logged_on += timedelta(days=1)
     return days
+
+
+def _five_k_minutes(minutes: int | None, miles: float) -> float | None:
+    if not minutes or miles < FIVE_K_MILES:
+        return None
+    if miles == FIVE_K_MILES:
+        return float(minutes)
+    return _num(minutes * FIVE_K_MILES / miles)
 
 
 def _miles(workout: Workout) -> float | None:

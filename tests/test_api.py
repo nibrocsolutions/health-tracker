@@ -978,8 +978,8 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     assert rob_goal["best_pace_label"] == "17:25/mi"
     assert rob_goal["beat_time"] is True
     assert rob_goal["beat_pace"] is True
-    assert [effort["miles"] for effort in rob_goal["efforts"]] == [3.1, 3.11]
-    assert [effort["minutes"] for effort in rob_goal["efforts"]] == [54, 55]
+    assert [effort["miles"] for effort in rob_goal["efforts"]] == [3.1, 6.2, 3.11]
+    assert [effort["five_k_minutes"] for effort in rob_goal["efforts"]] == [54, 55, 54.82]
     assert jenny_goal["name"] == "jenny"
     assert jenny_goal["reached_five_k"] is True
     assert jenny_goal["best_minutes"] == 58
@@ -997,7 +997,7 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     jan10 = by_date["2027-01-10"]["walks"]
     assert [(walk["person"], walk["five_k"], walk["miles"]) for walk in jan10] == [("Rob", True, 3.11)]
     jan17 = by_date["2027-01-17"]["walks"]
-    assert jan17[0]["five_k"] is False
+    assert jan17[0]["five_k"] is True
     assert jan17[0]["miles"] == 6.2
     feb3 = by_date["2027-02-03"]["walks"]
     assert [(walk["person"], walk["first"], walk["five_k"], walk["minutes"]) for walk in feb3] == [
@@ -1020,8 +1020,13 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     assert "https://runsignup.com/Race/LoTideRun/Page/Course" in script.text
     assert "56.37 min" in script.text
     assert "18.18 /mi" in script.text
+    assert "bestRaceMark" in script.text
+    assert 'raceGoal("Time", timeValue' in script.text
+    assert 'raceGoal("Pace", paceValue' in script.text
     assert "Training days" in script.text
     assert "The first workout recorded that day is the 5K" in script.text
+    assert "Rob and Jenny" in script.text
+    assert "converted to a 5K time and pace" in script.text
     assert 'classList.toggle("race"' in script.text
     assert "#008a32" in client.get("/static/css/app.css").text
     assert "Advent Adventure" in script.text

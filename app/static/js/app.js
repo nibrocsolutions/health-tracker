@@ -1182,41 +1182,49 @@ function renderRace() {
   if (!info) {
     return `${header()}${banners()}<p class="muted">The race goal didn't load.</p><button type="button" class="secondary" data-act="reload">Try again</button>`;
   }
-  const people = info.people.map((person) => {
+  const longest = Math.max(0, ...info.people.map((person) => Number(person.longest_miles) || 0));
+  const reached = longest >= info.five_k_miles;
+  const pct = Math.max(0, Math.min(100, (longest / info.five_k_miles) * 100));
+  const bestRows = info.people.map((person) => {
     if (!person.found) {
-      return `<article class="card race-person"><h2>${esc(person.name)}</h2><p class="muted">Not on this Daily yet.</p></article>`;
+      return `<li><strong>${esc(person.name)}</strong><span>Not on this Daily yet.</span></li>`;
     }
-    const longest = Number(person.longest_miles) || 0;
-    const pct = Math.max(0, Math.min(100, (longest / info.five_k_miles) * 100));
-    const time = person.best_minutes ? `${person.best_minutes} min` : "No 5K yet";
+    const time = person.best_minutes ? `${formatRaceMinutes(person.best_minutes)} min` : "No 5K yet";
     const pace = person.best_pace_label || (person.best_pace ? `${formatPaceMark(person.best_pace)} /mi` : "No 5K yet");
-    return `<article class="card race-person">
-      <h2>${esc(person.name)}</h2>
-      <div class="race-marks">
-        <div>
-          <span>Longest</span>
-          <b>${formatMiles(longest) || "0"}</b>
-          <p>${person.reached_five_k ? "At least a 5K" : `${formatMiles(info.five_k_miles)} mi is a 5K`}</p>
-        </div>
-        <div>
-          <span>Best time</span>
-          <b>${esc(time)}</b>
-          <p>${person.beat_time ? "Faster than 56.37 min" : "Beat 56.37 min"}</p>
-        </div>
-        <div>
-          <span>Best pace</span>
-          <b>${esc(pace)}</b>
-          <p>${person.beat_pace ? "Faster than 18.18 /mi" : "Beat 18.18 /mi"}</p>
-        </div>
-      </div>
-      <div class="race-bar" role="img" aria-label="${esc(person.name)} ${formatMiles(longest) || "0"} of ${info.five_k_miles} miles">
-        <i style="width:${pct.toFixed(1)}%"></i>
-      </div>
-    </article>`;
+    const timeNote = person.best_minutes ? (person.beat_time ? "Faster than 56.37 min" : "Beat 56.37 min") : "Beat 56.37 min";
+    const paceNote = person.best_pace ? (person.beat_pace ? "Faster than 18.18 /mi" : "Beat 18.18 /mi") : "Beat 18.18 /mi";
+    return `<li>
+      <strong>${esc(person.name)}</strong>
+      <span>Best time ${esc(time)} · ${esc(timeNote)}</span>
+      <span>Best pace ${esc(pace)} · ${esc(paceNote)}</span>
+    </li>`;
   }).join("");
+  const people = `<article class="card race-person">
+    <h2>Rob and Jenny</h2>
+    <div class="race-marks race-marks-shared">
+      <div>
+        <span>Longest</span>
+        <b>${formatMiles(longest) || "0"}</b>
+        <p>${reached ? "At least a 5K" : `${formatMiles(info.five_k_miles)} mi is a 5K`}</p>
+      </div>
+    </div>
+    <ul class="race-bests">${bestRows}</ul>
+    <div class="race-bar" role="img" aria-label="Rob and Jenny ${formatMiles(longest) || "0"} of ${info.five_k_miles} miles">
+      <i style="width:${pct.toFixed(1)}%"></i>
+    </div>
+  </article>`;
   const anyFive = info.people.some((person) => person.reached_five_k);
-  const anyTime = info.people.some((person) => person.beat_time);
-  const anyPace = info.people.some((person) => person.beat_pace);
+  const bestTime = bestRaceMark(info.people, "best_minutes");
+  const bestPace = bestRaceMark(info.people, "best_pace");
+  const anyTime = bestTime != null && bestTime < info.best_minutes;
+  const anyPace = bestPace != null && bestPace < info.best_pace;
+  const timeValue = bestTime != null ? `${formatRaceMinutes(bestTime)} min` : `${info.best_minutes} min`;
+  const pacePerson = info.people.find((person) => person.best_pace === bestPace);
+  const paceValue = bestPace != null
+    ? (pacePerson?.best_pace_label || `${formatPaceMark(bestPace)} /mi`)
+    : `${info.best_pace} /mi`;
+  const timeNote = bestTime == null ? "Beat the best 5K time" : anyTime ? "Faster than 56.37 min" : "Beat 56.37 min";
+  const paceNote = bestPace == null ? "Beat the best 5K pace" : anyPace ? "Faster than 18.18 /mi" : "Beat 18.18 /mi";
   document.title = "Lo Tide 5K · Daily";
   return `${header()}
     ${banners()}
@@ -1236,16 +1244,28 @@ function renderRace() {
       </p>
       <div class="race-goals">
         ${raceGoal("Distance", "3.1 mi", "Finish at least a 5K", anyFive)}
-        ${raceGoal("Time", "56.37 min", "Beat the best 5K time", anyTime)}
-        ${raceGoal("Pace", "18.18 /mi", "Beat the best 5K pace", anyPace)}
+        ${raceGoal("Time", timeValue, timeNote, anyTime)}
+        ${raceGoal("Pace", paceValue, paceNote, anyPace)}
       </div>
       ${people}
       <h2 class="race-cal-title">Training days</h2>
       ${raceCalendar(info)}
       <h2 class="race-cal-title">Workouts</h2>
       ${raceStops(info) || `<p class="muted">No workouts on these days yet.</p>`}
-      <p class="muted">Rob and Jenny train together. The first workout recorded that day is the 5K. Any later workout that day is listed after it. A 5K is between 3.0 and 3.4 miles. The marks to beat are 56.37 minutes and 18.18 minutes per mile.</p>
+      <p class="muted">Rob and Jenny train together. The first workout recorded that day is the 5K. Any later workout that day is listed after it. Best time and pace are for 3.1 miles. A longer workout is converted to a 5K time and pace. The marks to beat are 56.37 minutes and 18.18 minutes per mile.</p>
     </section>`;
+}
+
+function bestRaceMark(people, key) {
+  const marks = people.map((person) => person[key]).filter((value) => value != null && Number.isFinite(Number(value)));
+  if (!marks.length) return null;
+  return Math.min(...marks.map(Number));
+}
+
+function formatRaceMinutes(value) {
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes)) return "";
+  return String(Math.round(minutes * 100) / 100);
 }
 
 function raceMark() {
