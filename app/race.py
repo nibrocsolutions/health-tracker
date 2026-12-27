@@ -40,6 +40,7 @@ def race_summary(db: Session, today: date) -> dict:
         "finished": days_left < 0,
         "five_k_miles": FIVE_K_MILES,
         "people": companions,
+        "leaders": _leaders(companions),
         "days": _calendar(db, found, today),
     }
 
@@ -90,6 +91,7 @@ def _person_goal(db: Session, fallback: str, person: Person | None) -> dict:
                     "five_k_pace_label": five_k_pace_label,
                     "pace": workout.pace,
                     "pace_per_mile": five_k_pace,
+                    "taken_at": workout.taken_at,
                 }
             )
             if five_k_minutes is not None and (best_minutes is None or five_k_minutes < best_minutes):
@@ -107,8 +109,34 @@ def _person_goal(db: Session, fallback: str, person: Person | None) -> dict:
         "best_minutes": best_minutes,
         "best_pace": _num(best_pace) if best_pace is not None else None,
         "best_pace_label": best_pace_label,
-        "efforts": efforts[:8],
+        "efforts": efforts,
     }
+
+
+def _leaders(companions: list[dict]) -> list[dict]:
+    shared: dict[tuple, dict] = {}
+    for person in companions:
+        for effort in person.get("efforts") or []:
+            if effort.get("five_k_minutes") is None:
+                continue
+            key = (effort["date"], effort["miles"], effort["minutes"], effort["five_k_minutes"])
+            current = shared.get(key)
+            if current is None:
+                shared[key] = {
+                    "date": effort["date"],
+                    "taken_at": effort.get("taken_at"),
+                    "miles": effort["miles"],
+                    "minutes": effort["minutes"],
+                    "five_k_minutes": effort["five_k_minutes"],
+                    "five_k_pace": effort["five_k_pace"],
+                    "five_k_pace_label": effort["five_k_pace_label"],
+                }
+            elif not current.get("taken_at") and effort.get("taken_at"):
+                current["taken_at"] = effort["taken_at"]
+    ranked = sorted(shared.values(), key=lambda item: (item["five_k_minutes"], item["date"], item.get("taken_at") or ""))
+    for person in companions:
+        person["efforts"] = person["efforts"][:8]
+    return ranked[:3]
 
 
 def _calendar(db: Session, found: list[tuple[str, Person]], today: date) -> list[dict]:

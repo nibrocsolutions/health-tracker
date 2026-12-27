@@ -956,8 +956,9 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     _movement(jenny["id"], "2027-02-01", miles=3.1, minutes=58, pace="18:41/mi")
     _movement(other["id"], "2027-02-02", miles=3.1, minutes=40, pace="12:00/mi")
     _movement(rob["id"], "2027-02-03", miles=3.1, minutes=54, pace="17:25/mi", activity="Outdoor Run")
-    _movement(rob["id"], "2027-02-03", miles=3.1, minutes=50, pace="16:08/mi", activity="Outdoor Walk")
+    _movement(rob["id"], "2027-02-03", miles=3.1, minutes=50, pace="16:08/mi", activity="Outdoor Walk", taken_at="07:15")
     _movement(jenny["id"], "2027-02-03", miles=3.1, minutes=59, pace="19:02/mi", activity="Outdoor Run")
+    _movement(jenny["id"], "2027-02-03", miles=3.1, minutes=50, pace="16:08/mi", activity="Outdoor Walk", taken_at="07:15")
     _movement(jenny["id"], "2027-02-03", miles=1.2, minutes=24, pace="20:00/mi", activity="Outdoor Walk")
 
     goal = client.get("/api/race", params={"today": "2026-12-27"})
@@ -983,9 +984,15 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     assert [effort["five_k_pace_label"] for effort in rob_goal["efforts"]] == ["17:25/mi", "16:08/mi", "17:45/mi", "17:41/mi"]
     assert jenny_goal["name"] == "jenny"
     assert jenny_goal["reached_five_k"] is True
-    assert jenny_goal["best_minutes"] == 58
-    assert jenny_goal["best_pace_label"] == "18:43/mi"
-    assert [effort["minutes"] for effort in jenny_goal["efforts"]] == [59, 58]
+    assert jenny_goal["best_minutes"] == 50
+    assert jenny_goal["best_pace_label"] == "16:08/mi"
+    assert [effort["minutes"] for effort in jenny_goal["efforts"]] == [59, 50, 58]
+    assert [(row["five_k_minutes"], row["five_k_pace_label"], row["date"], row["taken_at"]) for row in body["leaders"]] == [
+        (50, "16:08/mi", "2027-02-03", "07:15"),
+        (54, "17:25/mi", "2027-02-03", None),
+        (54.82, "17:41/mi", "2027-01-10", None),
+    ]
+    assert all("person" not in row and "name" not in row for row in body["leaders"])
 
     assert body["start"] == "2026-12-25"
     assert body["days"][0]["date"] == "2026-12-25"
@@ -1007,10 +1014,11 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
         ("Rob", True, 54),
         ("Rob", True, 50),
         ("jenny", True, 59),
+        ("jenny", True, 50),
         ("jenny", False, 24),
     ]
-    assert [walk["five_k_minutes"] for walk in feb3] == [54, 50, 59, None]
-    assert [walk["five_k_pace_label"] for walk in feb3] == ["17:25/mi", "16:08/mi", "19:02/mi", None]
+    assert [walk["five_k_minutes"] for walk in feb3] == [54, 50, 59, 50, None]
+    assert [walk["five_k_pace_label"] for walk in feb3] == ["17:25/mi", "16:08/mi", "19:02/mi", "16:08/mi", None]
     assert by_date["2027-02-02"]["walks"] == []
 
     race_day = client.get("/api/race", params={"today": "2027-03-13"}).json()
@@ -1032,6 +1040,9 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     assert "Best 5K time" in script.text
     assert "Best 5K pace" in script.text
     assert "The time and pace cards show the current best" in script.text
+    assert "race-board" in script.text
+    assert "Top 3" in script.text
+    assert "race-bests" not in script.text
     assert "5K split" in script.text
     assert "Training days" in script.text
     assert "The first workout recorded that day is the 5K" not in script.text
