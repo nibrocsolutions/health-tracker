@@ -1191,12 +1191,10 @@ function renderRace() {
     }
     const time = person.best_minutes ? `${formatRaceMinutes(person.best_minutes)} min` : "No 5K yet";
     const pace = person.best_pace_label || (person.best_pace ? `${formatPaceMark(person.best_pace)} /mi` : "No 5K yet");
-    const timeNote = person.best_minutes ? (person.beat_time ? "Faster than 56.37 min" : "Beat 56.37 min") : "Beat 56.37 min";
-    const paceNote = person.best_pace ? (person.beat_pace ? "Faster than 18.18 /mi" : "Beat 18.18 /mi") : "Beat 18.18 /mi";
     return `<li>
       <strong>${esc(person.name)}</strong>
-      <span>Best time ${esc(time)} · ${esc(timeNote)}</span>
-      <span>Best pace ${esc(pace)} · ${esc(paceNote)}</span>
+      <span>Best time ${esc(time)}</span>
+      <span>Best pace ${esc(pace)}</span>
     </li>`;
   }).join("");
   const people = `<article class="card race-person">
@@ -1216,26 +1214,14 @@ function renderRace() {
   const anyFive = info.people.some((person) => person.reached_five_k);
   const bestTime = bestRaceMark(info.people, "best_minutes");
   const bestPace = bestRaceMark(info.people, "best_pace");
-  const anyTime = bestTime != null && bestTime < info.best_minutes;
-  const anyPace = bestPace != null && bestPace < info.best_pace;
-  const timeMark = anyTime ? bestTime : info.best_minutes;
-  const paceMark = anyPace ? bestPace : info.best_pace;
   const pacePerson = info.people.find((person) => person.best_pace === bestPace);
   const bestPaceLabel = bestPace == null
     ? ""
     : (pacePerson?.best_pace_label || `${formatPaceMark(bestPace)} /mi`);
-  const timeValue = `${formatRaceMinutes(timeMark)} min`;
-  const paceValue = anyPace ? bestPaceLabel : `${formatPaceMark(paceMark)} /mi`;
-  const timeNote = bestTime == null
-    ? "Beat the best 5K time"
-    : anyTime
-      ? "Faster than 56.37 min"
-      : `Best ${formatRaceMinutes(bestTime)} min`;
-  const paceNote = bestPace == null
-    ? "Beat the best 5K pace"
-    : anyPace
-      ? "Faster than 18.18 /mi"
-      : `Best ${bestPaceLabel}`;
+  const timeValue = bestTime != null ? `${formatRaceMinutes(bestTime)} min` : "No 5K yet";
+  const paceValue = bestPace != null ? bestPaceLabel : "No 5K yet";
+  const timeNote = "Best 5K time";
+  const paceNote = "Best 5K pace";
   document.title = "Lo Tide 5K · Daily";
   return `${header()}
     ${banners()}
@@ -1247,7 +1233,7 @@ function renderRace() {
           <h1>Lo Tide 5K</h1>
         </div>
       </div>
-      <p class="lede">Steve Haydu St. Patrick's Lo Tide Run. The 5K starts at 8:15 AM. Walk or run. The goals are to finish at least a 5K, and to beat the best time and pace.</p>
+      <p class="lede">Steve Haydu St. Patrick's Lo Tide Run. The 5K starts at 8:15 AM. Walk or run. The goal is to finish at least a 5K. The best time and pace come from the 5K workouts.</p>
       <p class="race-count">${esc(raceCountdown(info))}</p>
       <p class="race-links">
         <a href="https://runsignup.com/Race/NC/CarolinaBeach/LoTideRun" target="_blank" rel="noopener noreferrer">Race page</a>
@@ -1255,15 +1241,15 @@ function renderRace() {
       </p>
       <div class="race-goals">
         ${raceGoal("Distance", "3.1 mi", "Finish at least a 5K", anyFive)}
-        ${raceGoal("Time", timeValue, timeNote, anyTime)}
-        ${raceGoal("Pace", paceValue, paceNote, anyPace)}
+        ${raceGoal("Time", timeValue, timeNote, bestTime != null)}
+        ${raceGoal("Pace", paceValue, paceNote, bestPace != null)}
       </div>
       ${people}
       <h2 class="race-cal-title">Training days</h2>
       ${raceCalendar(info)}
       <h2 class="race-cal-title">Workouts</h2>
       ${raceStops(info) || `<p class="muted">No workouts on these days yet.</p>`}
-      <p class="muted">Rob and Jenny train together. A workout of 3.1 miles or more counts as a 5K. Best time and pace are for 3.1 miles. A longer workout is converted to a 5K time and pace. Those workouts show the 5K split. The time and pace cards show the marks to beat. Those marks move to the new best once the best section beats them.</p>
+      <p class="muted">Rob and Jenny train together. A workout of 3.1 miles or more counts as a 5K. Best time and pace are for 3.1 miles. A longer workout is converted to a 5K time and pace. Those workouts show the 5K split. The time and pace cards show the current best.</p>
     </section>`;
 }
 
