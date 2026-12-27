@@ -1218,13 +1218,24 @@ function renderRace() {
   const bestPace = bestRaceMark(info.people, "best_pace");
   const anyTime = bestTime != null && bestTime < info.best_minutes;
   const anyPace = bestPace != null && bestPace < info.best_pace;
-  const timeValue = bestTime != null ? `${formatRaceMinutes(bestTime)} min` : `${info.best_minutes} min`;
+  const timeMark = anyTime ? bestTime : info.best_minutes;
+  const paceMark = anyPace ? bestPace : info.best_pace;
   const pacePerson = info.people.find((person) => person.best_pace === bestPace);
-  const paceValue = bestPace != null
-    ? (pacePerson?.best_pace_label || `${formatPaceMark(bestPace)} /mi`)
-    : `${info.best_pace} /mi`;
-  const timeNote = bestTime == null ? "Beat the best 5K time" : anyTime ? "Faster than 56.37 min" : "Beat 56.37 min";
-  const paceNote = bestPace == null ? "Beat the best 5K pace" : anyPace ? "Faster than 18.18 /mi" : "Beat 18.18 /mi";
+  const bestPaceLabel = bestPace == null
+    ? ""
+    : (pacePerson?.best_pace_label || `${formatPaceMark(bestPace)} /mi`);
+  const timeValue = `${formatRaceMinutes(timeMark)} min`;
+  const paceValue = anyPace ? bestPaceLabel : `${formatPaceMark(paceMark)} /mi`;
+  const timeNote = bestTime == null
+    ? "Beat the best 5K time"
+    : anyTime
+      ? "Faster than 56.37 min"
+      : `Best ${formatRaceMinutes(bestTime)} min`;
+  const paceNote = bestPace == null
+    ? "Beat the best 5K pace"
+    : anyPace
+      ? "Faster than 18.18 /mi"
+      : `Best ${bestPaceLabel}`;
   document.title = "Lo Tide 5K · Daily";
   return `${header()}
     ${banners()}
@@ -1252,7 +1263,7 @@ function renderRace() {
       ${raceCalendar(info)}
       <h2 class="race-cal-title">Workouts</h2>
       ${raceStops(info) || `<p class="muted">No workouts on these days yet.</p>`}
-      <p class="muted">Rob and Jenny train together. The first workout recorded that day is the 5K. Any later workout that day is listed after it. Best time and pace are for 3.1 miles. A longer workout is converted to a 5K time and pace. The marks to beat are 56.37 minutes and 18.18 minutes per mile.</p>
+      <p class="muted">Rob and Jenny train together. The first workout recorded that day is the 5K. Any later workout that day is listed after it. Best time and pace are for 3.1 miles. A longer workout is converted to a 5K time and pace. Workouts of 3.1 miles or more show that 5K split. The time and pace cards show the marks to beat. Those marks move to the new best once the best section beats them.</p>
     </section>`;
 }
 
@@ -1316,10 +1327,21 @@ function raceCalendar(info) {
   }).join("");
 }
 
+function raceWorkoutMeta(walk) {
+  const parts = [];
+  const base = adventMeta(walk);
+  if (base) parts.push(base);
+  if (walk.five_k_minutes) {
+    const pace = walk.five_k_pace_label ? ` · ${walk.five_k_pace_label}` : "";
+    parts.push(`5K split ${formatRaceMinutes(walk.five_k_minutes)} min${pace}`);
+  }
+  return parts.join(" · ");
+}
+
 function raceStops(info) {
   return info.days.filter((day) => day.walks.length).map((day) => {
     const rows = day.walks.map((walk) => {
-      const meta = adventMeta(walk);
+      const meta = raceWorkoutMeta(walk);
       const name = walk.five_k ? "5K" : walk.first ? walk.activity : `Later · ${walk.activity}`;
       return `<li><strong>${esc(walk.person)}</strong> · ${esc(name)}${meta ? `<span>${esc(meta)}</span>` : ""}</li>`;
     }).join("");
