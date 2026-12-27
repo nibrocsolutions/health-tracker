@@ -80,32 +80,29 @@ def _person_goal(db: Session, fallback: str, person: Person | None) -> dict:
             miles = _miles(workout)
             if miles is not None and miles > longest:
                 longest = miles
-        if not workouts:
-            continue
-        # The 5K is the first workout recorded that day. Later workouts stay separate.
-        workout = workouts[0]
-        miles = _miles(workout)
-        if miles is None or miles < FIVE_K_MILES:
-            continue
-        five_k_minutes, five_k_pace, five_k_pace_label = _five_k_split(workout.minutes, miles)
-        efforts.append(
-            {
-                "date": day.logged_on.isoformat(),
-                "activity": workout.activity or "Movement",
-                "miles": _num(miles),
-                "minutes": workout.minutes,
-                "five_k_minutes": five_k_minutes,
-                "five_k_pace": five_k_pace,
-                "five_k_pace_label": five_k_pace_label,
-                "pace": workout.pace,
-                "pace_per_mile": five_k_pace,
-            }
-        )
-        if five_k_minutes is not None and (best_minutes is None or five_k_minutes < best_minutes):
-            best_minutes = five_k_minutes
-        if five_k_pace is not None and (best_pace is None or five_k_pace < best_pace):
-            best_pace = five_k_pace
-            best_pace_label = five_k_pace_label
+        for workout in workouts:
+            miles = _miles(workout)
+            if miles is None or miles < FIVE_K_MILES:
+                continue
+            five_k_minutes, five_k_pace, five_k_pace_label = _five_k_split(workout.minutes, miles)
+            efforts.append(
+                {
+                    "date": day.logged_on.isoformat(),
+                    "activity": workout.activity or "Movement",
+                    "miles": _num(miles),
+                    "minutes": workout.minutes,
+                    "five_k_minutes": five_k_minutes,
+                    "five_k_pace": five_k_pace,
+                    "five_k_pace_label": five_k_pace_label,
+                    "pace": workout.pace,
+                    "pace_per_mile": five_k_pace,
+                }
+            )
+            if five_k_minutes is not None and (best_minutes is None or five_k_minutes < best_minutes):
+                best_minutes = five_k_minutes
+            if five_k_pace is not None and (best_pace is None or five_k_pace < best_pace):
+                best_pace = five_k_pace
+                best_pace_label = five_k_pace_label
     efforts.sort(key=lambda item: item["date"], reverse=True)
     longest = _num(longest)
     return {
@@ -145,7 +142,7 @@ def _calendar(db: Session, found: list[tuple[str, Person]], today: date) -> list
             if day is None:
                 continue
             workouts = sorted(day.workouts, key=lambda workout: workout.id)
-            for index, workout in enumerate(workouts):
+            for workout in workouts:
                 miles = _miles(workout)
                 five_k_minutes, five_k_pace, five_k_pace_label = (
                     _five_k_split(workout.minutes, miles) if miles is not None else (None, None, None)
@@ -160,8 +157,7 @@ def _calendar(db: Session, found: list[tuple[str, Person]], today: date) -> list
                         "pace": workout.pace,
                         "calories": workout.calories,
                         "taken_at": workout.taken_at,
-                        "first": index == 0,
-                        "five_k": index == 0 and miles is not None and miles >= FIVE_K_MILES,
+                        "five_k": miles is not None and miles >= FIVE_K_MILES,
                         "five_k_minutes": five_k_minutes,
                         "five_k_pace": five_k_pace,
                         "five_k_pace_label": five_k_pace_label,
