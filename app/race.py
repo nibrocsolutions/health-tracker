@@ -1,5 +1,6 @@
 """The Lo Tide 5K on March 13, 2027, and Rob and Jenny's best 5K time and pace."""
 
+import re
 from datetime import date, timedelta
 
 from sqlalchemy import select
@@ -79,7 +80,7 @@ def _person_goal(db: Session, fallback: str, person: Person | None) -> dict:
             miles = _miles(workout)
             if miles is None or miles < FIVE_K_MILES:
                 continue
-            five_k_minutes, five_k_pace, five_k_pace_label = _five_k_split(workout.minutes, miles)
+            five_k_minutes, five_k_pace, five_k_pace_label = _five_k_split(workout.minutes, miles, workout.pace)
             efforts.append(
                 {
                     "date": day.logged_on.isoformat(),
@@ -107,7 +108,7 @@ def _person_goal(db: Session, fallback: str, person: Person | None) -> dict:
         "longest_miles": longest,
         "reached_five_k": longest >= FIVE_K_MILES,
         "best_minutes": best_minutes,
-        "best_pace": _num(best_pace) if best_pace is not None else None,
+        "best_pace": best_pace,
         "best_pace_label": best_pace_label,
         "efforts": efforts,
     }
@@ -165,7 +166,7 @@ def _calendar(db: Session, found: list[tuple[str, Person]], today: date) -> list
             for workout in workouts:
                 miles = _miles(workout)
                 five_k_minutes, five_k_pace, five_k_pace_label = (
-                    _five_k_split(workout.minutes, miles) if miles is not None else (None, None, None)
+                    _five_k_split(workout.minutes, miles, workout.pace) if miles is not None else (None, None, None)
                 )
                 walks.append(
                     {
@@ -199,20 +200,37 @@ def _calendar(db: Session, found: list[tuple[str, Person]], today: date) -> list
     return days
 
 
-def _five_k_minutes(minutes: int | None, miles: float) -> float | None:
+def _five_k_minutes(minutes: float | None, miles: float) -> float | None:
     if not minutes or miles < FIVE_K_MILES:
         return None
     if miles == FIVE_K_MILES:
         return float(minutes)
-    return _num(minutes * FIVE_K_MILES / miles)
+    return float(minutes) * FIVE_K_MILES / miles
 
 
-def _five_k_split(minutes: int | None, miles: float) -> tuple[float | None, float | None, str | None]:
+def _five_k_split(
+    minutes: float | None, miles: float, pace: str | None = None
+) -> tuple[float | None, float | None, str | None]:
     five_k_minutes = _five_k_minutes(minutes, miles)
     if five_k_minutes is None:
         return None, None, None
-    pace = five_k_minutes / FIVE_K_MILES
-    return five_k_minutes, _num(pace), _pace_label(pace)
+    recorded = _pace_minutes(pace)
+    if recorded is not None:
+        return five_k_minutes, recorded, pace
+    computed = five_k_minutes / FIVE_K_MILES
+    return five_k_minutes, computed, _pace_label(computed)
+
+
+def _pace_minutes(label: str | None) -> float | None:
+    if not label:
+        return None
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})/mi", label.strip().lower())
+    if match is None:
+        return None
+    seconds = int(match.group(2))
+    if seconds > 59:
+        return None
+    return int(match.group(1)) + seconds / 60
 
 
 def _miles(workout: Workout) -> float | None:
@@ -222,12 +240,21 @@ def _miles(workout: Workout) -> float | None:
 
 
 def _pace_label(pace: float) -> str:
-    whole = int(pace)
-    seconds = int(round((pace - whole) * 60))
-    if seconds == 60:
-        whole += 1
-        seconds = 0
-    return f"{whole}:{seconds:02d}/mi"
+    total_seconds = pace * 60
+    whole = int(total_seconds // 60)
+    seconds = total_seconds - whole * 60
+    nearest = round(seconds)
+    if abs(seconds - nearest) < 1e-9:
+        if nearest == 60:
+            whole += 1
+            nearest = 0
+        return f"{whole}:{int(nearest):02d}/mi"
+    text = f"{seconds:.10f}".rstrip("0").rstrip(".")
+    if "." not in text:
+        text = f"{int(text):02d}"
+    elif seconds < 10:
+        text = f"0{text}"
+    return f"{whole}:{text}/mi"
 
 
 def _num(value: float) -> float:

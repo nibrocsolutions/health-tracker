@@ -291,7 +291,7 @@ function statusText(day) {
   const meals = (day.meals || []).filter((meal) => meal.protein || meal.side).length;
   if (meals) parts.push(`${meals} of 6 meals`);
   const minutes = (day.workouts || []).reduce((sum, item) => sum + Number(item.minutes || 0), 0);
-  if (minutes) parts.push(`${minutes} min`);
+  if (minutes) parts.push(`${formatWorkoutMinutes(minutes)} min`);
   if (day.weight_lb != null) parts.push(`${day.weight_lb} lb`);
   if (day.systolic != null) parts.push(`${day.systolic}/${day.diastolic}`);
   if (day.water_glasses) parts.push(glassLabel(day.water_glasses));
@@ -628,7 +628,7 @@ function workoutTitle(workout) {
 
 function workoutMeta(workout) {
   const parts = [];
-  if (workout.minutes) parts.push(`${workout.minutes} min`);
+  if (workout.minutes) parts.push(`${formatWorkoutMinutes(workout.minutes)} min`);
   if (workout.distance_mi != null) parts.push(`${formatMiles(workout.distance_mi)} mi`);
   if (workout.pace) parts.push(workout.pace);
   if (workout.calories) parts.push(`${workout.calories} cal`);
@@ -799,9 +799,9 @@ function renderProgress() {
     <p class="lede">${esc(shortDate(week.start))} – ${esc(shortDate(week.end))}. ${week.days_logged} day${week.days_logged === 1 ? "" : "s"} with something logged.</p>
     <section class="stats">
       <article class="card stat"><b>${week.meals}</b><span>of 42 meals</span></article>
-      <article class="card stat"><b>${move}</b><span>move minutes</span></article>
-      <article class="card stat"><b>${week.cardio_minutes}</b><span>cardio minutes</span></article>
-      <article class="card stat"><b>${week.weights_minutes}</b><span>weights minutes</span></article>
+      <article class="card stat"><b>${formatWorkoutMinutes(move) || "0"}</b><span>move minutes</span></article>
+      <article class="card stat"><b>${formatWorkoutMinutes(week.cardio_minutes) || "0"}</b><span>cardio minutes</span></article>
+      <article class="card stat"><b>${formatWorkoutMinutes(week.weights_minutes) || "0"}</b><span>weights minutes</span></article>
       <article class="card stat"><b>${week.water_glasses || 0}</b><span>glasses of water</span></article>
       <article class="card stat"><b>${formatHours(week.sleep_hours || 0)}</b><span>hours of sleep</span></article>
     </section>
@@ -840,7 +840,7 @@ function adventPercent(miles, goal) {
 function adventMeta(walk) {
   const parts = [];
   if (walk.miles) parts.push(`${formatMiles(walk.miles)} mi`);
-  if (walk.minutes) parts.push(`${walk.minutes} min`);
+  if (walk.minutes) parts.push(`${formatWorkoutMinutes(walk.minutes)} min`);
   if (walk.pace) parts.push(walk.pace);
   if (walk.calories) parts.push(`${walk.calories} cal`);
   if (walk.taken_at) parts.push(formatClock(walk.taken_at));
@@ -916,7 +916,7 @@ function renderAdvent() {
     else if (day.minutes) classes.push("moved");
     if (day.today) classes.push("today");
     if (day.future) classes.push("ahead");
-    const mark = day.miles ? formatMiles(day.miles) : day.minutes ? `${day.minutes}m` : "";
+    const mark = day.miles ? formatMiles(day.miles) : day.minutes ? `${formatWorkoutMinutes(day.minutes)}m` : "";
     const label = `${longDate(day.date)}${day.today ? ", today" : ""}${mark ? `, ${mark}` : day.future ? ", still ahead" : ""}`;
     const tag = day.walks.length ? "button" : "div";
     const act = day.walks.length ? ` type="button" data-act="advent-day" data-date="${day.date}"` : "";
@@ -937,7 +937,7 @@ function renderAdvent() {
     });
     const aside = byPerson.size
       ? [...byPerson].map(([name, miles]) => `${name} ${formatMiles(miles)}`).join(" · ")
-      : day.minutes ? `${day.minutes} min` : "";
+      : day.minutes ? `${formatWorkoutMinutes(day.minutes)} min` : "";
     return `<article class="advent-stop" id="advent-${day.date}">
       <header><h3>${esc(shortDate(day.date))}</h3>${aside ? `<strong>${esc(aside)}</strong>` : ""}</header>
       <ul>${rows}</ul>
@@ -1031,7 +1031,7 @@ function renderJourneyPage() {
     else if (day.minutes) classes.push("moved");
     if (day.today) classes.push("today");
     if (day.future) classes.push("ahead");
-    const mark = day.miles ? formatMiles(day.miles) : day.minutes ? `${day.minutes}m` : "";
+    const mark = day.miles ? formatMiles(day.miles) : day.minutes ? `${formatWorkoutMinutes(day.minutes)}m` : "";
     const label = `${longDate(day.date)}${day.today ? ", today" : ""}${mark ? `, ${mark}` : ""}`;
     if (!own) {
       const tag = day.walks.length ? "button" : "div";
@@ -1058,7 +1058,7 @@ function renderJourneyPage() {
     });
     const aside = byPerson.size
       ? [...byPerson].map(([name, miles]) => own ? `${formatMiles(miles)} mi` : `${name} ${formatMiles(miles)}`).join(" · ")
-      : day.minutes ? `${day.minutes} min` : "";
+      : day.minutes ? `${formatWorkoutMinutes(day.minutes)} min` : "";
     return `<article class="advent-stop" id="advent-${day.date}">
       <header><h3>${esc(shortDate(day.date))}</h3>${aside ? `<strong>${esc(aside)}</strong>` : ""}</header>
       <ul>${rows}</ul>
@@ -1277,9 +1277,24 @@ function bestRaceMark(people, key) {
 }
 
 function formatRaceMinutes(value) {
+  return formatWorkoutMinutes(value);
+}
+
+function formatWorkoutMinutes(value) {
   const minutes = Number(value);
-  if (!Number.isFinite(minutes)) return "";
-  return String(Math.round(minutes * 100) / 100);
+  if (!Number.isFinite(minutes) || minutes <= 0) return "";
+  if (Number.isInteger(minutes)) return String(minutes);
+  const raw = String(minutes);
+  if (raw.length <= 8 && !/[eE]/.test(raw)) return raw;
+  const totalSeconds = minutes * 60;
+  const wholeSeconds = Math.round(totalSeconds);
+  if (Math.abs(totalSeconds - wholeSeconds) < 1e-4) {
+    const whole = Math.trunc(wholeSeconds / 60);
+    const seconds = Math.abs(wholeSeconds % 60);
+    if (!seconds) return String(whole);
+    return `${whole}:${String(seconds).padStart(2, "0")}`;
+  }
+  return raw;
 }
 
 function raceMark() {
@@ -1297,7 +1312,7 @@ function raceDayMark(day) {
   const miles = [...new Set(marked.map((walk) => formatMiles(walk.miles)))];
   if (miles.length) return miles.join("·");
   const minutes = day.walks.reduce((sum, walk) => sum + Number(walk.minutes || 0), 0);
-  return minutes ? `${minutes}m` : "";
+  return minutes ? `${formatWorkoutMinutes(minutes)}m` : "";
 }
 
 function raceCalendar(info) {
