@@ -1190,14 +1190,6 @@ function renderRace() {
     const pct = Math.max(0, Math.min(100, (longest / info.five_k_miles) * 100));
     const time = person.best_minutes ? `${person.best_minutes} min` : "No 5K yet";
     const pace = person.best_pace_label || (person.best_pace ? `${formatPaceMark(person.best_pace)} /mi` : "No 5K yet");
-    const efforts = person.efforts.length
-      ? `<ul>${person.efforts.map((effort) => {
-          const bits = [`${formatMiles(effort.miles)} mi`];
-          if (effort.minutes) bits.push(`${effort.minutes} min`);
-          if (effort.pace) bits.push(effort.pace);
-          return `<li><strong>${esc(shortDate(effort.date))}</strong> · ${esc(effort.activity)}<span>${esc(bits.join(" · "))}</span></li>`;
-        }).join("")}</ul>`
-      : `<p class="muted">No 5K-length session is logged yet. A picture with about 3.1 miles counts.</p>`;
     return `<article class="card race-person">
       <h2>${esc(person.name)}</h2>
       <div class="race-marks">
@@ -1220,7 +1212,6 @@ function renderRace() {
       <div class="race-bar" role="img" aria-label="${esc(person.name)} ${formatMiles(longest) || "0"} of ${info.five_k_miles} miles">
         <i style="width:${pct.toFixed(1)}%"></i>
       </div>
-      ${efforts}
     </article>`;
   }).join("");
   const anyFive = info.people.some((person) => person.reached_five_k);
@@ -1244,8 +1235,67 @@ function renderRace() {
         ${raceGoal("Pace", "18.18 /mi", "Beat the best 5K pace", anyPace)}
       </div>
       ${people}
-      <p class="muted">Rob and Jenny are counted separately. A session counts as a 5K when it is between 3.0 and 3.4 miles. The marks to beat are 56.37 minutes and 18.18 minutes per mile.</p>
+      <h2 class="race-cal-title">Training days</h2>
+      ${raceCalendar(info)}
+      <h2 class="race-cal-title">Workouts</h2>
+      ${raceStops(info) || `<p class="muted">No workouts on these days yet.</p>`}
+      <p class="muted">Rob and Jenny train together. The first workout recorded that day is the 5K. Any later workout that day is listed after it. A 5K is between 3.0 and 3.4 miles. The marks to beat are 56.37 minutes and 18.18 minutes per mile.</p>
     </section>`;
+}
+
+function raceDayMark(day) {
+  const firsts = day.walks.filter((walk) => walk.first);
+  const miles = [...new Set(firsts.filter((walk) => walk.miles).map((walk) => formatMiles(walk.miles)))];
+  if (miles.length) return miles.join("·");
+  const minutes = firsts.reduce((sum, walk) => sum + Number(walk.minutes || 0), 0);
+  return minutes ? `${minutes}m` : "";
+}
+
+function raceCalendar(info) {
+  const months = [];
+  info.days.forEach((day) => {
+    const last = months[months.length - 1];
+    if (!last || last.month !== day.month || last.year !== day.year) {
+      months.push({ month: day.month, year: day.year, days: [day] });
+    } else {
+      last.days.push(day);
+    }
+  });
+  return months.map((month) => {
+    const doors = month.days.map((day) => {
+      const classes = ["door"];
+      const mark = raceDayMark(day);
+      if (day.walks.some((walk) => walk.five_k)) classes.push("walked");
+      else if (day.walks.length) classes.push("moved");
+      if (day.today) classes.push("today");
+      if (day.future) classes.push("ahead");
+      if (day.race_day) classes.push("race-day");
+      const label = `${longDate(day.date)}${day.today ? ", today" : ""}${mark ? `, ${mark}` : ""}`;
+      const tag = day.walks.length ? "button" : "div";
+      const act = day.walks.length ? ` type="button" data-act="race-day" data-date="${day.date}"` : "";
+      return `<${tag} class="${classes.join(" ")}"${act} aria-label="${esc(label)}">
+        <span class="door-num">${day.number}</span>
+        ${mark ? `<span class="door-mi">${esc(mark)}</span>` : ""}
+      </${tag}>`;
+    }).join("");
+    return `<h3 class="race-month">${MONTHS[month.month - 1]} ${month.year}</h3><div class="doors">${doors}</div>`;
+  }).join("");
+}
+
+function raceStops(info) {
+  return info.days.filter((day) => day.walks.length).map((day) => {
+    const rows = day.walks.map((walk) => {
+      const meta = adventMeta(walk);
+      const name = walk.five_k ? "5K" : walk.first ? walk.activity : `Later · ${walk.activity}`;
+      return `<li><strong>${esc(walk.person)}</strong> · ${esc(name)}${meta ? `<span>${esc(meta)}</span>` : ""}</li>`;
+    }).join("");
+    const firsts = day.walks.filter((walk) => walk.first && walk.miles);
+    const aside = firsts.map((walk) => `${walk.person} ${formatMiles(walk.miles)}`).join(" · ");
+    return `<article class="advent-stop" id="race-${day.date}">
+      <header><h3>${esc(shortDate(day.date))}</h3>${aside ? `<strong>${esc(aside)}</strong>` : ""}</header>
+      <ul>${rows}</ul>
+    </article>`;
+  }).join("");
 }
 
 function renderShareSheet() {
@@ -1914,8 +1964,9 @@ document.addEventListener("click", (event) => {
     navigator.clipboard.writeText(input.value).then(() => finish(true)).catch(() => finish(false));
     return;
   }
-  if (act === "advent-day") {
-    const stop = document.getElementById(`advent-${button.dataset.date}`);
+  if (act === "race-day" || act === "advent-day") {
+    const prefix = act === "race-day" ? "race" : "advent";
+    const stop = document.getElementById(`${prefix}-${button.dataset.date}`);
     const scroller = document.getElementById("app");
     if (stop && scroller) {
       const top = stop.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 8;

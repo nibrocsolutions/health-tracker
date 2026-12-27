@@ -751,6 +751,14 @@ button.door { font: inherit; }
   overflow: hidden;
 }
 .race-bar i { display: block; height: 100%; background: #1f7a45; }
+.race-cal-title { margin: 8px 0 0; }
+.race-month {
+  margin: 12px 0 8px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 750;
+}
+.race .door.race-day { box-shadow: 0 0 0 2px #1f7a45; }
 .race-person ul { list-style: none; margin: 10px 0 0; padding: 0; }
 .race-person li { margin-top: 8px; }
 .race-person li span { display: block; color: var(--muted); font-size: 14px; }
