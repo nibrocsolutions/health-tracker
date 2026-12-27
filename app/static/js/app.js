@@ -1283,18 +1283,7 @@ function formatRaceMinutes(value) {
 function formatWorkoutMinutes(value) {
   const minutes = Number(value);
   if (!Number.isFinite(minutes) || minutes <= 0) return "";
-  if (Number.isInteger(minutes)) return String(minutes);
-  const raw = String(minutes);
-  if (raw.length <= 8 && !/[eE]/.test(raw)) return raw;
-  const totalSeconds = minutes * 60;
-  const wholeSeconds = Math.round(totalSeconds);
-  if (Math.abs(totalSeconds - wholeSeconds) < 1e-4) {
-    const whole = Math.trunc(wholeSeconds / 60);
-    const seconds = Math.abs(wholeSeconds % 60);
-    if (!seconds) return String(whole);
-    return `${whole}:${String(seconds).padStart(2, "0")}`;
-  }
-  return raw;
+  return String(Math.round(minutes * 100) / 100);
 }
 
 function raceMark() {

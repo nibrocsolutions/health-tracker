@@ -107,6 +107,36 @@ def ensure_columns() -> None:
                 conn.exec_driver_sql(f"ALTER TABLE workouts ADD COLUMN {name} {column_type}")
 
 
+def restore_december_27_minutes() -> None:
+    """The December 27 pictures were 56.05 minutes. An earlier reader stored 56."""
+    if not settings.resolved_database_url.startswith("sqlite"):
+        return
+    with engine.begin() as conn:
+        tables = {
+            row[0]
+            for row in conn.exec_driver_sql("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        if "people" not in tables or "days" not in tables or "workouts" not in tables:
+            return
+        conn.exec_driver_sql(
+            """
+            UPDATE workouts
+            SET minutes = 56.05
+            WHERE minutes = 56
+              AND distance_mi = 3.1
+              AND pace = '18:05/mi'
+              AND taken_at = '11:23'
+              AND day_id IN (
+                SELECT days.id
+                FROM days
+                JOIN people ON people.id = days.person_id
+                WHERE days.logged_on = '2026-12-27'
+                  AND lower(people.name) IN ('rob', 'jenny')
+              )
+            """
+        )
+
+
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
     try:
