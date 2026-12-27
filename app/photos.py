@@ -55,7 +55,7 @@ class ReadWorkout:
     kind: str
     calories: int | None
     distance_mi: float | None
-    minutes: int | None
+    minutes: float | None
     pace: str | None
     taken: datetime
 
@@ -148,7 +148,7 @@ def _ocr(image: Image.Image) -> str:
     return "\n".join(chunks)
 
 
-def _parse(text: str) -> tuple[str, int | None, float | None, int | None] | None:
+def _parse(text: str) -> tuple[str, int | None, float | None, float | None] | None:
     lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
     blob = " ".join(lines)
     calories = _calories(blob)
@@ -189,24 +189,46 @@ def _calories(blob: str) -> int | None:
     return None
 
 
-def _minutes(lines: list[str], blob: str) -> int | None:
-    word = re.search(r"\b(\d{1,4})\s*MIN\b", blob, re.I)
+def _minutes(lines: list[str], blob: str) -> float | None:
+    cleaned = _PACE.sub(" ", blob)
+    cleaned = _PACE_QUOTE.sub(" ", cleaned)
+    word = re.search(r"\b(\d{1,4}(?:\.\d+)?)\s*MIN\b", cleaned, re.I)
     if word:
-        return _keep_minutes(int(word.group(1)))
-    long = re.search(r"\b(\d{1,2}):(\d{2}):(\d{2})\b", blob)
-    if long:
-        return _keep_minutes(int(long.group(1)) * 60 + int(long.group(2)))
-    for line in lines:
-        if not re.search(r"time|duration|elapsed", line, re.I):
-            continue
-        clock = re.search(r"\b(\d{1,3}):(\d{2})\b", line)
-        if clock and int(clock.group(2)) < 60:
-            return _keep_minutes(int(clock.group(1)))
+        return _keep_minutes(float(word.group(1)))
+    long = re.search(r"\b(\d{1,2}):(\d{2}):(\d{2})\b", cleaned)
+    if long and int(long.group(2)) < 60 and int(long.group(3)) < 60:
+        return _keep_minutes(int(long.group(1)) * 60 + int(long.group(2)) + int(long.group(3)) / 60)
+    cleaned_lines = [" ".join(_PACE_QUOTE.sub(" ", _PACE.sub(" ", line)).split()) for line in lines]
+    for index, line in enumerate(cleaned_lines):
+        labeled = bool(re.search(r"time|duration|elapsed", line, re.I))
+        candidates = [line] if labeled else []
+        if labeled and index + 1 < len(cleaned_lines):
+            candidates.append(cleaned_lines[index + 1])
+        if re.fullmatch(r"\d{1,2}:\d{2}:\d{2}", line):
+            candidates.append(line)
+        for candidate in candidates:
+            if re.search(r"\b(?:AM|PM|A\.M\.|P\.M\.)\b", candidate, re.I):
+                continue
+            if re.search(r"\d:\d{2}\s*(?:-|–|—|to)\s*\d", candidate):
+                continue
+            parsed = _duration_minutes(candidate)
+            if parsed is not None:
+                return parsed
     return None
 
 
-def _keep_minutes(value: int) -> int | None:
-    if 1 <= value <= 12 * 60:
+def _duration_minutes(text: str) -> float | None:
+    long = re.search(r"\b(\d{1,2}):(\d{2}):(\d{2})\b", text)
+    if long and int(long.group(2)) < 60 and int(long.group(3)) < 60:
+        return _keep_minutes(int(long.group(1)) * 60 + int(long.group(2)) + int(long.group(3)) / 60)
+    clock = re.search(r"\b(\d{1,3}):(\d{2})\b", text)
+    if clock and int(clock.group(2)) < 60:
+        return _keep_minutes(int(clock.group(1)) + int(clock.group(2)) / 60)
+    return None
+
+
+def _keep_minutes(value: float) -> float | None:
+    if 0 < value <= 12 * 60:
         return value
     return None
 
@@ -290,7 +312,7 @@ def _real_date(year: int, month: int, day: int) -> date | None:
         return None
 
 
-def _printed_time(text: str) -> tuple[tuple[int, int] | None, int | None]:
+def _printed_time(text: str) -> tuple[tuple[int, int] | None, float | None]:
     """Clock or start of a range printed on the picture, ahead of the photo's saved time."""
     cleaned = _PACE.sub(" ", text)
     cleaned = _PACE_QUOTE.sub(" ", cleaned)

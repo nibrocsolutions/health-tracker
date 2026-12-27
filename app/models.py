@@ -113,7 +113,7 @@ class Workout(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     day_id: Mapped[int] = mapped_column(ForeignKey("days.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(String(20))
-    minutes: Mapped[int | None] = mapped_column(Integer)
+    minutes: Mapped[float | None] = mapped_column(Float)
     notes: Mapped[str] = mapped_column(String(200), default="")
     activity: Mapped[str | None] = mapped_column(String(80), default=None)
     calories: Mapped[int | None] = mapped_column(Integer, default=None)

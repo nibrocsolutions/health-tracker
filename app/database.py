@@ -73,7 +73,7 @@ def ensure_columns() -> None:
                     id INTEGER NOT NULL PRIMARY KEY,
                     day_id INTEGER NOT NULL,
                     kind VARCHAR(20) NOT NULL,
-                    minutes INTEGER,
+                    minutes FLOAT,
                     notes VARCHAR(200) NOT NULL,
                     created_at DATETIME NOT NULL,
                     activity VARCHAR(80),

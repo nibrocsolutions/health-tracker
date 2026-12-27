@@ -411,7 +411,7 @@ def _workout_row(row: dict, index: int, workout_id: int, day_id: int) -> dict:
     if minutes is None:
         if not activity and calories is None and distance is None and pace is None:
             raise BackupError(f"{label} is empty.")
-    elif isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= 12 * 60:
+    elif isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or not 0 < float(minutes) <= 12 * 60:
         raise BackupError(f"{label} minutes should be between 1 and 720.")
     return {
         "id": workout_id,

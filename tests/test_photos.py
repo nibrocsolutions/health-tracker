@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from app.photos import _pace, _parse, _printed_date, _printed_time
+from app.photos import _minutes, _pace, _parse, _printed_date, _printed_time
 
 
 def test_printed_time_range_is_used_before_a_saved_time():
@@ -47,6 +47,15 @@ def test_a_distance_or_clock_is_not_a_printed_date():
     shared = datetime(2026, 12, 2, 10, 16)
     assert _printed_date("1.90 MI\n0:35:40\n7:53 AM-8:29 AM\n119BPM", shared) is None
     assert _printed_date("Yesterday", shared) == datetime(2026, 12, 1).date()
+
+
+def test_workout_seconds_and_decimal_minutes_are_kept():
+    assert _minutes(["Outdoor Walk", "0:56:05", "3.10 MI"], "Outdoor Walk 0:56:05 3.10 MI") == 56 + 5 / 60
+    assert _minutes(["Outdoor Walk", "56.05 MIN"], "Outdoor Walk 56.05 MIN") == 56.05
+    assert _minutes(["Time", "56:05", "3.10 MI"], "Time 56:05 3.10 MI") == 56 + 5 / 60
+    assert _minutes(["Duration 56:05"], "Duration 56:05") == 56 + 5 / 60
+    parsed = _parse("Outdoor Walk\n0:56:05\n3.10 MI\n18:05 /MI")
+    assert parsed[3] == 56 + 5 / 60
 
 
 def test_split_calories_and_quote_pace_from_a_dark_card():
