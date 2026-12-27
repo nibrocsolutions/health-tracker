@@ -772,6 +772,11 @@ body.race .card {
 }
 .race-person h2 { margin-bottom: 10px; }
 .race-marks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.race-marks-shared { grid-template-columns: 1fr; }
+.race-bests { list-style: none; margin: 12px 0 0; padding: 0; }
+.race-bests li { margin-top: 10px; }
+.race-bests strong { display: block; color: #0b4f6c; }
+.race-bests span { display: block; color: #5d6d66; font-size: 14px; }
 .race-marks span { display: block; color: #5d6d66; font-size: 12px; font-weight: 750; }
 .race-marks b { display: block; margin-top: 2px; color: #0b4f6c; font-size: 18px; }
 .race-marks p { margin: 2px 0 0; color: #5d6d66; font-size: 12px; }
