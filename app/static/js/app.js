@@ -1214,8 +1214,17 @@ function renderRace() {
     </div>
   </article>`;
   const anyFive = info.people.some((person) => person.reached_five_k);
-  const anyTime = info.people.some((person) => person.beat_time);
-  const anyPace = info.people.some((person) => person.beat_pace);
+  const bestTime = bestRaceMark(info.people, "best_minutes");
+  const bestPace = bestRaceMark(info.people, "best_pace");
+  const anyTime = bestTime != null && bestTime < info.best_minutes;
+  const anyPace = bestPace != null && bestPace < info.best_pace;
+  const timeValue = bestTime != null ? `${formatRaceMinutes(bestTime)} min` : `${info.best_minutes} min`;
+  const pacePerson = info.people.find((person) => person.best_pace === bestPace);
+  const paceValue = bestPace != null
+    ? (pacePerson?.best_pace_label || `${formatPaceMark(bestPace)} /mi`)
+    : `${info.best_pace} /mi`;
+  const timeNote = bestTime == null ? "Beat the best 5K time" : anyTime ? "Faster than 56.37 min" : "Beat 56.37 min";
+  const paceNote = bestPace == null ? "Beat the best 5K pace" : anyPace ? "Faster than 18.18 /mi" : "Beat 18.18 /mi";
   document.title = "Lo Tide 5K · Daily";
   return `${header()}
     ${banners()}
@@ -1235,8 +1244,8 @@ function renderRace() {
       </p>
       <div class="race-goals">
         ${raceGoal("Distance", "3.1 mi", "Finish at least a 5K", anyFive)}
-        ${raceGoal("Time", "56.37 min", "Beat the best 5K time", anyTime)}
-        ${raceGoal("Pace", "18.18 /mi", "Beat the best 5K pace", anyPace)}
+        ${raceGoal("Time", timeValue, timeNote, anyTime)}
+        ${raceGoal("Pace", paceValue, paceNote, anyPace)}
       </div>
       ${people}
       <h2 class="race-cal-title">Training days</h2>
@@ -1245,6 +1254,12 @@ function renderRace() {
       ${raceStops(info) || `<p class="muted">No workouts on these days yet.</p>`}
       <p class="muted">Rob and Jenny train together. The first workout recorded that day is the 5K. Any later workout that day is listed after it. Best time and pace are for 3.1 miles. A longer workout is converted to a 5K time and pace. The marks to beat are 56.37 minutes and 18.18 minutes per mile.</p>
     </section>`;
+}
+
+function bestRaceMark(people, key) {
+  const marks = people.map((person) => person[key]).filter((value) => value != null && Number.isFinite(Number(value)));
+  if (!marks.length) return null;
+  return Math.min(...marks.map(Number));
 }
 
 function formatRaceMinutes(value) {

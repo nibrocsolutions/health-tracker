@@ -1020,6 +1020,9 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     assert "https://runsignup.com/Race/LoTideRun/Page/Course" in script.text
     assert "56.37 min" in script.text
     assert "18.18 /mi" in script.text
+    assert "bestRaceMark" in script.text
+    assert 'raceGoal("Time", timeValue' in script.text
+    assert 'raceGoal("Pace", paceValue' in script.text
     assert "Training days" in script.text
     assert "The first workout recorded that day is the 5K" in script.text
     assert "Rob and Jenny" in script.text
