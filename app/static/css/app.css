@@ -758,7 +758,10 @@ button.door { font: inherit; }
   font-size: 14px;
   font-weight: 750;
 }
+.race .doors, .race .door { min-width: 0; }
+.race .door-mi { max-width: 100%; font-size: 11px; line-height: 1.1; text-align: center; }
 .race .door.race-day { box-shadow: 0 0 0 2px #1f7a45; }
+.race .advent-stop header strong { min-width: 0; }
 .race-person ul { list-style: none; margin: 10px 0 0; padding: 0; }
 .race-person li { margin-top: 8px; }
 .race-person li span { display: block; color: var(--muted); font-size: 14px; }
