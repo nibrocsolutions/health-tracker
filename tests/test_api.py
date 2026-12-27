@@ -1022,4 +1022,6 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     assert "18.18 /mi" in script.text
     assert "Training days" in script.text
     assert "The first workout recorded that day is the 5K" in script.text
+    assert 'classList.toggle("race"' in script.text
+    assert "#008a32" in client.get("/static/css/app.css").text
     assert "Advent Adventure" in script.text

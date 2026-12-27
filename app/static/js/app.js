@@ -1221,8 +1221,13 @@ function renderRace() {
   return `${header()}
     ${banners()}
     <section class="race stack">
-      <p class="race-kicker">Saturday, March 13, 2027 · Carolina Beach</p>
-      <h1>Lo Tide 5K</h1>
+      <div class="race-brand">
+        ${raceMark()}
+        <div>
+          <p class="race-kicker">Saturday, March 13, 2027 · Carolina Beach</p>
+          <h1>Lo Tide 5K</h1>
+        </div>
+      </div>
       <p class="lede">Steve Haydu St. Patrick's Lo Tide Run. The 5K starts at 8:15 AM. Walk or run. The goals are to finish at least a 5K, and to beat the best time and pace.</p>
       <p class="race-count">${esc(raceCountdown(info))}</p>
       <p class="race-links">
@@ -1241,6 +1246,15 @@ function renderRace() {
       ${raceStops(info) || `<p class="muted">No workouts on these days yet.</p>`}
       <p class="muted">Rob and Jenny train together. The first workout recorded that day is the 5K. Any later workout that day is listed after it. A 5K is between 3.0 and 3.4 miles. The marks to beat are 56.37 minutes and 18.18 minutes per mile.</p>
     </section>`;
+}
+
+function raceMark() {
+  return `<svg class="race-mark" viewBox="0 0 88 88" aria-hidden="true">
+    <circle cx="44" cy="44" r="41" fill="#fff" stroke="#008cbd" stroke-width="3"/>
+    <path fill="#2f9947" d="M44 16c-2.2 6.2-7.4 8.4-7.4 13.2 0 3.2 2.4 5.2 5.2 5.2-3.8.4-7.6-1.6-8.8-5.2-1.6 4.2.2 8.6 4.2 10.2-4.4.2-7.8-2.6-8.6-6.4-2.2 4.6.4 9.6 5.2 10.6 3.2.6 6.2-1 7.6-3.6.2 3.6 2.4 6.2 5.6 6.2s5.4-2.6 5.6-6.2c1.4 2.6 4.4 4.2 7.6 3.6 4.8-1 7.4-6 5.2-10.6-.8 3.8-4.2 6.6-8.6 6.4 4-1.6 5.8-6 4.2-10.2-1.2 3.6-5 5.6-8.8 5.2 2.8 0 5.2-2 5.2-5.2C51.4 24.4 46.2 22.2 44 16z"/>
+    <path fill="none" stroke="#008cbd" stroke-width="3" stroke-linecap="round" d="M18 58c8 6 16 6 26 0s18-6 26 0"/>
+    <path fill="none" stroke="#4eb4dc" stroke-width="3" stroke-linecap="round" d="M20 66c8 5 16 5 24 0s16-5 24 0"/>
+  </svg>`;
 }
 
 function raceDayMark(day) {
@@ -1453,6 +1467,8 @@ function paint() {
   const nav = document.getElementById("nav");
   document.body.classList.toggle("busy", state.busy);
   document.body.classList.toggle("advent", Boolean(state.journey) || (state.tab === "advent" && !isAdmin()));
+  document.body.classList.toggle("race", state.tab === "race" && !isAdmin());
+  document.querySelector('meta[name="theme-color"]').setAttribute("content", document.body.classList.contains("race") ? "#008a32" : document.body.classList.contains("advent") ? "#0e1524" : "#0f6e6b");
   if (state.journey && !isAdmin()) {
     nav.hidden = true;
     app.innerHTML = renderJourneyPage();
