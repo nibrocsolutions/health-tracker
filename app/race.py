@@ -204,8 +204,8 @@ def _five_k_minutes(minutes: float | None, miles: float) -> float | None:
     if not minutes or miles < FIVE_K_MILES:
         return None
     if miles == FIVE_K_MILES:
-        return float(minutes)
-    return float(minutes) * FIVE_K_MILES / miles
+        return _num(minutes)
+    return _num(float(minutes) * FIVE_K_MILES / miles)
 
 
 def _five_k_split(

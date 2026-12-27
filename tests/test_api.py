@@ -997,7 +997,7 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     assert "beat_time" not in rob_goal
     assert "beat_pace" not in rob_goal
     assert [effort["miles"] for effort in rob_goal["efforts"]] == [3.1, 3.1, 6.2, 3.11]
-    assert [effort["five_k_minutes"] for effort in rob_goal["efforts"]] == [54, 50, 55, 55 * 3.1 / 3.11]
+    assert [effort["five_k_minutes"] for effort in rob_goal["efforts"]] == [54, 50, 55, 54.82]
     assert [effort["five_k_pace_label"] for effort in rob_goal["efforts"]] == ["17:25/mi", "16:08/mi", "17:44/mi", "17:40/mi"]
     assert jenny_goal["name"] == "jenny"
     assert jenny_goal["reached_five_k"] is True
@@ -1007,7 +1007,7 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     assert [(row["five_k_minutes"], row["five_k_pace_label"], row["date"], row["taken_at"]) for row in body["leaders"]] == [
         (50, "16:08/mi", "2027-02-03", "07:15"),
         (54, "17:25/mi", "2027-02-03", None),
-        (55 * 3.1 / 3.11, "17:40/mi", "2027-01-10", None),
+        (54.82, "17:40/mi", "2027-01-10", None),
     ]
     assert all("person" not in row and "name" not in row for row in body["leaders"])
 
@@ -1019,7 +1019,7 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     by_date = {day["date"]: day for day in body["days"]}
     jan10 = by_date["2027-01-10"]["walks"]
     assert [(walk["person"], walk["five_k"], walk["miles"]) for walk in jan10] == [("Rob", True, 3.11)]
-    assert jan10[0]["five_k_minutes"] == 55 * 3.1 / 3.11
+    assert jan10[0]["five_k_minutes"] == 54.82
     assert jan10[0]["five_k_pace_label"] == "17:40/mi"
     jan17 = by_date["2027-01-17"]["walks"]
     assert jan17[0]["five_k"] is True
@@ -1073,7 +1073,7 @@ def test_lotide_5k_tracks_distance_time_and_pace(client):
     assert "#008a32" in client.get("/static/css/app.css").text
     assert "Advent Adventure" in script.text
     assert "formatWorkoutMinutes" in script.text
-    assert "Math.round(minutes * 100)" not in script.text
+    assert "Math.round(minutes * 100) / 100" in script.text
 
 
 def test_5k_keeps_fractional_minutes_and_recorded_pace(client):
@@ -1099,7 +1099,7 @@ def test_5k_keeps_fractional_minutes_and_recorded_pace(client):
     assert today["five_k_pace_label"] == "18:05/mi"
     longer = by_date["2026-12-26"]["walks"][0]
     assert longer["minutes"] == 64.5
-    assert longer["five_k_minutes"] == 64.5 * 3.1 / 3.23
+    assert longer["five_k_minutes"] == 61.9
     assert longer["five_k_pace_label"] == "19:57/mi"
 
     loaded = client.get(f"/api/days/{rob['id']}/2026-12-27").json()
@@ -1111,3 +1111,27 @@ def test_5k_keeps_fractional_minutes_and_recorded_pace(client):
     assert restored.status_code == 200, restored.text
     again = client.get(f"/api/days/{rob['id']}/2026-12-27").json()
     assert again["workouts"][0]["minutes"] == 56.05
+
+
+def test_december_27_whole_minutes_are_restored_to_56_05(client):
+    rob = _person(client, "Rob")
+    jenny = _person(client, "Jenny")
+    other = _person(client, "Alex")
+    _movement(rob["id"], "2026-12-27", miles=3.1, minutes=56, pace="18:05/mi", taken_at="11:23")
+    _movement(jenny["id"], "2026-12-27", miles=3.1, minutes=56, pace="18:05/mi", taken_at="11:23")
+    _movement(other["id"], "2026-12-27", miles=3.1, minutes=56, pace="18:05/mi", taken_at="11:23")
+    _movement(rob["id"], "2026-12-26", miles=3.23, minutes=64, pace="19:57/mi", taken_at="10:32")
+
+    from app.database import restore_december_27_minutes
+
+    restore_december_27_minutes()
+    restore_december_27_minutes()
+
+    assert client.get(f"/api/days/{rob['id']}/2026-12-27").json()["workouts"][0]["minutes"] == 56.05
+    assert client.get(f"/api/days/{jenny['id']}/2026-12-27").json()["workouts"][0]["minutes"] == 56.05
+    assert client.get(f"/api/days/{other['id']}/2026-12-27").json()["workouts"][0]["minutes"] == 56
+    assert client.get(f"/api/days/{rob['id']}/2026-12-26").json()["workouts"][0]["minutes"] == 64
+    body = client.get("/api/race", params={"today": "2026-12-27"}).json()
+    assert body["people"][0]["best_minutes"] == 56.05
+    assert body["leaders"][0]["five_k_minutes"] == 56.05
+    assert body["leaders"][0]["five_k_pace_label"] == "18:05/mi"
