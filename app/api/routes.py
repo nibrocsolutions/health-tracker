@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.advent import JourneyError, JourneyNotFound, advent_summary, create_guest_journey, guest_summary, save_guest_day
+from app.race import race_summary
 from app.config import settings
 from app.database import get_db
 from app.models import Person
@@ -301,6 +302,11 @@ def delete_workout(workout_id: int, db: Session = Depends(get_db)) -> dict:
 @router.get("/api/progress")
 def progress(person_id: int, today: date | None = None, db: Session = Depends(get_db)) -> dict:
     return progress_for(db, person_id, today or date.today())
+
+
+@router.get("/api/race")
+def race(today: date | None = None, db: Session = Depends(get_db)) -> dict:
+    return race_summary(db, today or date.today())
 
 
 @router.get("/api/advent")

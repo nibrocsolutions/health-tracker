@@ -22,6 +22,7 @@ const state = {
   marks: {},
   progress: null,
   advent: null,
+  race: null,
   journey: null,
   guest: null,
   guestDate: "",
@@ -392,6 +393,9 @@ async function load() {
   if (state.tab === "advent") {
     state.advent = await api(`/api/advent?today=${encodeURIComponent(todayISO())}`);
   }
+  if (state.tab === "race") {
+    state.race = await api(`/api/race?today=${encodeURIComponent(todayISO())}`);
+  }
   if (!state.personId) {
     state.day = null;
     state.progress = null;
@@ -465,6 +469,7 @@ function renderWelcome() {
     <h1>Daily</h1>
     <p class="lede">A health log for each person. Six small meals, water, sleep, movement, and how the day feels. Weight and blood pressure only when you want them.</p>
     <button type="button" class="secondary" data-act="open-advent">Advent Adventure</button>
+    <button type="button" class="secondary" data-act="open-race">Lo Tide 5K</button>
     ${picks ? `<div class="stack">${picks}</div>` : ""}
     <form class="card stack" data-act="welcome">
       <label class="field">Who is this log for?
@@ -1151,6 +1156,94 @@ function renderGuestDaySheet() {
   </div>`;
 }
 
+function formatPaceMark(value) {
+  const pace = Number(value);
+  if (!Number.isFinite(pace)) return "";
+  return String(Math.round(pace * 100) / 100);
+}
+
+function raceCountdown(info) {
+  if (info.race_day) return "Race day";
+  if (info.finished) return "The race was March 13, 2027";
+  if (info.days_left === 1) return "1 day to the start";
+  return `${info.days_left} days to the start`;
+}
+
+function raceGoal(label, value, note, met) {
+  return `<article class="race-goal${met ? " met" : ""}">
+    <span>${esc(label)}</span>
+    <b>${esc(value)}</b>
+    <p>${esc(note)}</p>
+  </article>`;
+}
+
+function renderRace() {
+  const info = state.race;
+  if (!info) {
+    return `${header()}${banners()}<p class="muted">The race goal didn't load.</p><button type="button" class="secondary" data-act="reload">Try again</button>`;
+  }
+  const people = info.people.map((person) => {
+    if (!person.found) {
+      return `<article class="card race-person"><h2>${esc(person.name)}</h2><p class="muted">Not on this Daily yet.</p></article>`;
+    }
+    const longest = Number(person.longest_miles) || 0;
+    const pct = Math.max(0, Math.min(100, (longest / info.five_k_miles) * 100));
+    const time = person.best_minutes ? `${person.best_minutes} min` : "No 5K yet";
+    const pace = person.best_pace_label || (person.best_pace ? `${formatPaceMark(person.best_pace)} /mi` : "No 5K yet");
+    const efforts = person.efforts.length
+      ? `<ul>${person.efforts.map((effort) => {
+          const bits = [`${formatMiles(effort.miles)} mi`];
+          if (effort.minutes) bits.push(`${effort.minutes} min`);
+          if (effort.pace) bits.push(effort.pace);
+          return `<li><strong>${esc(shortDate(effort.date))}</strong> · ${esc(effort.activity)}<span>${esc(bits.join(" · "))}</span></li>`;
+        }).join("")}</ul>`
+      : `<p class="muted">No 5K-length session is logged yet. A picture with about 3.1 miles counts.</p>`;
+    return `<article class="card race-person">
+      <h2>${esc(person.name)}</h2>
+      <div class="race-marks">
+        <div>
+          <span>Longest</span>
+          <b>${formatMiles(longest) || "0"}</b>
+          <p>${person.reached_five_k ? "At least a 5K" : `${formatMiles(info.five_k_miles)} mi is a 5K`}</p>
+        </div>
+        <div>
+          <span>Best time</span>
+          <b>${esc(time)}</b>
+          <p>${person.beat_time ? "Faster than 56.37 min" : "Beat 56.37 min"}</p>
+        </div>
+        <div>
+          <span>Best pace</span>
+          <b>${esc(pace)}</b>
+          <p>${person.beat_pace ? "Faster than 18.18 /mi" : "Beat 18.18 /mi"}</p>
+        </div>
+      </div>
+      <div class="race-bar" role="img" aria-label="${esc(person.name)} ${formatMiles(longest) || "0"} of ${info.five_k_miles} miles">
+        <i style="width:${pct.toFixed(1)}%"></i>
+      </div>
+      ${efforts}
+    </article>`;
+  }).join("");
+  const anyFive = info.people.some((person) => person.reached_five_k);
+  const anyTime = info.people.some((person) => person.beat_time);
+  const anyPace = info.people.some((person) => person.beat_pace);
+  document.title = "Lo Tide 5K · Daily";
+  return `${header()}
+    ${banners()}
+    <section class="race stack">
+      <p class="race-kicker">Saturday, March 13, 2027 · Carolina Beach</p>
+      <h1>Lo Tide 5K</h1>
+      <p class="lede">Steve Haydu St. Patrick's Lo Tide Run. The 5K starts at 8:15 AM. Walk or run. The goals are to finish at least a 5K, and to beat the best time and pace.</p>
+      <p class="race-count">${esc(raceCountdown(info))}</p>
+      <div class="race-goals">
+        ${raceGoal("Distance", "3.1 mi", "Finish at least a 5K", anyFive)}
+        ${raceGoal("Time", "56.37 min", "Beat the best 5K time", anyTime)}
+        ${raceGoal("Pace", "18.18 /mi", "Beat the best 5K pace", anyPace)}
+      </div>
+      ${people}
+      <p class="muted">Rob and Jenny are counted separately. A session counts as a 5K when it is between 3.0 and 3.4 miles. The marks to beat are 56.37 minutes and 18.18 minutes per mile.</p>
+    </section>`;
+}
+
 function renderShareSheet() {
   const address = state.shareUrl
     ? `<label class="field">Address
@@ -1322,7 +1415,7 @@ function paint() {
     paintOverlay();
     return;
   }
-  if (!state.personId && state.tab !== "advent") {
+  if (!state.personId && state.tab !== "advent" && state.tab !== "race") {
     nav.hidden = true;
     document.title = "Daily";
     app.innerHTML = banners() + renderWelcome();
@@ -1336,7 +1429,7 @@ function paint() {
     if (on) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
-  const screens = { today: renderToday, calendar: renderCalendar, progress: renderProgress, advent: renderAdvent };
+  const screens = { today: renderToday, calendar: renderCalendar, progress: renderProgress, advent: renderAdvent, race: renderRace };
   const draw = screens[state.tab] || renderToday;
   app.innerHTML = draw();
   if (state.scrollPending) {
@@ -1654,14 +1747,15 @@ document.addEventListener("click", (event) => {
   const tab = event.target.closest("#nav [data-tab]");
   if (tab) {
     const next = tab.dataset.tab;
-    if (!state.personId && next !== "advent") {
+    if (!state.personId && next !== "advent" && next !== "race") {
       state.tab = "calendar";
-      if (adventPath()) history.pushState({ tab: "calendar" }, "", "/");
+      if (adventPath() || racePath()) history.pushState({ tab: "calendar" }, "", "/");
       refresh();
       return;
     }
-    if (next === "advent" && !adventPath()) history.pushState({ tab: next }, "", "/advent");
-    else if (next !== "advent" && adventPath()) history.pushState({ tab: next }, "", "/");
+    const want = next === "advent" ? "/advent" : next === "race" ? "/5k" : "/";
+    const here = adventPath() ? "/advent" : racePath() ? "/5k" : "/";
+    if (here !== want) history.pushState({ tab: next }, "", want);
     go(null, next);
     return;
   }
@@ -1755,14 +1849,21 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (act === "go-today") {
-    const next = state.tab === "progress" || state.tab === "advent" ? "today" : state.tab;
-    if (state.tab === "advent" && adventPath()) history.pushState({ tab: next }, "", "/");
+    const next = state.tab === "progress" || state.tab === "advent" || state.tab === "race" ? "today" : state.tab;
+    if ((state.tab === "advent" && adventPath()) || (state.tab === "race" && racePath())) {
+      history.pushState({ tab: next }, "", "/");
+    }
     go(todayISO(), next);
     return;
   }
   if (act === "open-advent") {
     history.pushState({ tab: "advent" }, "", "/advent");
     go(state.date || todayISO(), "advent");
+    return;
+  }
+  if (act === "open-race") {
+    history.pushState({ tab: "race" }, "", "/5k");
+    go(state.date || todayISO(), "race");
     return;
   }
   if (act === "open-shared-journey") {
@@ -1967,6 +2068,10 @@ function adventPath() {
   return location.pathname === "/advent" || location.pathname === "/advent/";
 }
 
+function racePath() {
+  return location.pathname === "/5k" || location.pathname === "/5k/";
+}
+
 function journeyRoute() {
   const path = location.pathname.replace(/\/+$/, "") || "/";
   if (path === "/journey") return { token: "" };
@@ -1978,6 +2083,7 @@ function journeyRoute() {
 state.date = todayISO();
 state.journey = journeyRoute();
 if (adventPath()) state.tab = "advent";
+if (racePath()) state.tab = "race";
 const askedDate = new URLSearchParams(location.search).get("date");
 if (parseISODate(askedDate)) state.date = askedDate;
 const savedPerson = Number(localStorage.getItem("healthPersonId") || "");
@@ -1994,6 +2100,6 @@ window.addEventListener("popstate", () => {
     refresh();
     return;
   }
-  go(null, adventPath() ? "advent" : "calendar");
+  go(null, adventPath() ? "advent" : racePath() ? "race" : "calendar");
 });
 refresh();
